@@ -28,6 +28,12 @@
     "plugins": [
       "expo-font",
       "@react-native-community/datetimepicker"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "85fd9ef3-21ac-40cb-a2aa-5d34873288ee"
+      }
+    },
+    "owner": "jaintulya"
   }
 }
