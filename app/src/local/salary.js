@@ -286,6 +286,7 @@ export function calculateCycleSalary({
     unpaidDays,
     paidDays,
     monthlySalary: worker.monthlySalary,
+    dailyRate: Number((worker.monthlySalary / cycle.cycleDays).toFixed(2)),
     earnedSalary,
     advancesTotal,
     extrasTotal,

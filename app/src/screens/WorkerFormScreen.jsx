@@ -14,12 +14,14 @@ import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import {
   formatDateShort,
+  formatPerDayRate,
   getTodayKolkataLocal,
   isValidYMD,
   pickerDateToYMD,
-  previewCycleLabel,
+  previewCycleDetails,
   ymdToPickerDate,
 } from '../utils/format';
+import { confirmDeleteWorker } from '../utils/workerActions';
 import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
 import { FormField } from '../components/FormField';
 import { PrimaryButton } from '../components/PrimaryButton';
@@ -44,14 +46,17 @@ export function WorkerFormScreen({ navigation, route }) {
   const [customRole, setCustomRole] = useState(startsAsOther ? initialRole : '');
   const [name, setName] = useState(editingWorker ? editingWorker.name : '');
   const [mobile, setMobile] = useState(editingWorker?.mobile || '');
+  const initialStartDate = editingWorker ? editingWorker.startDate : getTodayKolkataLocal();
+  const initialStartDay = String(Number(initialStartDate.slice(8, 10)));
+  const initialCycleDay = editingWorker ? String(editingWorker.cycleStartDay) : initialStartDay;
+
   const [monthlySalary, setMonthlySalary] = useState(
     editingWorker ? String(editingWorker.monthlySalary) : ''
   );
-  const [cycleStartDay, setCycleStartDay] = useState(
-    editingWorker ? String(editingWorker.cycleStartDay) : '1'
-  );
-  const [startDate, setStartDate] = useState(
-    editingWorker ? editingWorker.startDate : getTodayKolkataLocal()
+  const [startDate, setStartDate] = useState(initialStartDate);
+  const [cycleStartDay, setCycleStartDay] = useState(initialCycleDay);
+  const [matchStartDay, setMatchStartDay] = useState(
+    !editingWorker || initialCycleDay === initialStartDay
   );
   const [weeklyOff, setWeeklyOff] = useState(
     editingWorker && editingWorker.weeklyOff !== null && editingWorker.weeklyOff !== undefined
@@ -76,10 +81,26 @@ export function WorkerFormScreen({ navigation, route }) {
   const roleChips = t.roles[category] || t.roles.house;
   const resolvedRole = selectedRoleChip === 'other' ? customRole.trim() : selectedRoleChip;
 
-  const cyclePreview = useMemo(
-    () => previewCycleLabel(cycleStartDay, startDate, language),
+  const cycleDetails = useMemo(
+    () => previewCycleDetails(cycleStartDay, startDate, language),
     [cycleStartDay, startDate, language]
   );
+
+  const cycleHelperText = useMemo(() => {
+    if (!cycleDetails) return null;
+    const salaryInt = /^\d+$/.test(monthlySalary) ? Number(monthlySalary) : 0;
+    if (salaryInt > 0) {
+      return formatTemplate(t.workerForm.cyclePreviewWithRate, {
+        range: cycleDetails.label,
+        days: cycleDetails.cycleDays,
+        rate: formatPerDayRate(salaryInt, cycleDetails.cycleDays),
+      });
+    }
+    return formatTemplate(t.workerForm.cyclePreview, {
+      range: cycleDetails.label,
+      days: cycleDetails.cycleDays,
+    });
+  }, [cycleDetails, monthlySalary, t.workerForm.cyclePreview, t.workerForm.cyclePreviewWithRate]);
 
   function handleSelectCategory(nextCat) {
     if (nextCat === category) return;
@@ -372,27 +393,6 @@ export function WorkerFormScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        <FormField
-          label={t.workerForm.cycleStartDayLabel}
-          value={cycleStartDay}
-          onChangeText={(txt) => {
-            setCycleStartDay(txt.replace(/\D/g, '').slice(0, 2));
-            if (fieldErrors.cycleStartDay) {
-              setFieldErrors((e) => ({ ...e, cycleStartDay: null }));
-            }
-          }}
-          placeholder={t.workerForm.cycleStartDayPlaceholder}
-          keyboardType="number-pad"
-          maxLength={2}
-          editable={!isLockedCycleFields}
-          error={fieldErrors.cycleStartDay}
-          helperText={
-            cyclePreview
-              ? formatTemplate(t.workerForm.cyclePreview, { range: cyclePreview })
-              : null
-          }
-        />
-
         {/* Start counting from */}
         <View style={styles.fieldGroup}>
           <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
@@ -440,12 +440,104 @@ export function WorkerFormScreen({ navigation, route }) {
             onChange={(event, pickedDate) => {
               setShowStartPicker(false);
               if (event.type === 'set' && pickedDate) {
-                setStartDate(pickerDateToYMD(pickedDate));
+                const nextStart = pickerDateToYMD(pickedDate);
+                setStartDate(nextStart);
+                if (matchStartDay) {
+                  setCycleStartDay(String(Number(nextStart.slice(8, 10))));
+                  if (fieldErrors.cycleStartDay) {
+                    setFieldErrors((e) => ({ ...e, cycleStartDay: null }));
+                  }
+                }
                 if (fieldErrors.startDate) setFieldErrors((e) => ({ ...e, startDate: null }));
               }
             }}
           />
         ) : null}
+
+        {!isLockedCycleFields ? (
+          <>
+            <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+              {t.workerForm.cycleModeLabel}
+            </Text>
+            <View style={styles.chipWrap}>
+              <Pressable
+                onPress={() => {
+                  setMatchStartDay(true);
+                  setCycleStartDay(String(Number(startDate.slice(8, 10))));
+                  if (fieldErrors.cycleStartDay) {
+                    setFieldErrors((e) => ({ ...e, cycleStartDay: null }));
+                  }
+                }}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: matchStartDay ? COLORS.primary : COLORS.surface,
+                    borderColor: matchStartDay ? COLORS.primary : COLORS.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    {
+                      color: matchStartDay ? COLORS.surface : COLORS.ink,
+                      fontFamily: fonts.semiBold,
+                    },
+                  ]}
+                >
+                  {t.workerForm.cycleModeDateToDate}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setMatchStartDay(false);
+                  setCycleStartDay('1');
+                  if (fieldErrors.cycleStartDay) {
+                    setFieldErrors((e) => ({ ...e, cycleStartDay: null }));
+                  }
+                }}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: !matchStartDay && cycleStartDay === '1' ? COLORS.primary : COLORS.surface,
+                    borderColor: !matchStartDay && cycleStartDay === '1' ? COLORS.primary : COLORS.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    {
+                      color: !matchStartDay && cycleStartDay === '1' ? COLORS.surface : COLORS.ink,
+                      fontFamily: fonts.semiBold,
+                    },
+                  ]}
+                >
+                  {t.workerForm.cycleModeCalendar}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
+
+        <FormField
+          label={t.workerForm.cycleStartDayLabel}
+          value={cycleStartDay}
+          onChangeText={(txt) => {
+            const digits = txt.replace(/\D/g, '').slice(0, 2);
+            setCycleStartDay(digits);
+            setMatchStartDay(digits === String(Number(startDate.slice(8, 10))));
+            if (fieldErrors.cycleStartDay) {
+              setFieldErrors((e) => ({ ...e, cycleStartDay: null }));
+            }
+          }}
+          placeholder={t.workerForm.cycleStartDayPlaceholder}
+          keyboardType="number-pad"
+          maxLength={2}
+          editable={!isLockedCycleFields}
+          error={fieldErrors.cycleStartDay}
+          helperText={cycleHelperText}
+        />
 
         {/* Weekly off day */}
         <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
@@ -471,7 +563,7 @@ export function WorkerFormScreen({ navigation, route }) {
                 },
               ]}
             >
-              {t.common.none}
+              {t.workerForm.noWeeklyOff}
             </Text>
           </Pressable>
           {t.daysShort.map((dayName, idx) => {
@@ -503,6 +595,9 @@ export function WorkerFormScreen({ navigation, route }) {
             );
           })}
         </View>
+        <Text style={[styles.helpText, { fontFamily: fonts.regular, marginTop: -SPACING.sm, marginBottom: SPACING.md }]}>
+          {t.workerForm.weeklyOffHelp}
+        </Text>
 
         <PrimaryButton
           label={isEditing ? t.workerForm.saveEdit : t.workerForm.saveAdd}
@@ -556,6 +651,30 @@ export function WorkerFormScreen({ navigation, route }) {
             disabled={submitting}
             icon="person-off"
             style={styles.markLeftBtn}
+          />
+        </View>
+      ) : null}
+
+      {isEditing ? (
+        <View style={styles.leftPanel}>
+          <PrimaryButton
+            label={t.workerForm.deleteWorkerButton}
+            onPress={() =>
+              confirmDeleteWorker({
+                worker: editingWorker,
+                language,
+                onStart: () => {
+                  setSubmitting(true);
+                  setServerError('');
+                },
+                onSuccess: () => navigation.popToTop(),
+                onError: (msg) => setServerError(msg),
+                onFinally: () => setSubmitting(false),
+              })
+            }
+            variant="danger"
+            disabled={submitting}
+            icon="delete-forever"
           />
         </View>
       ) : null}

@@ -643,6 +643,16 @@ export async function handleLocalRequest(
         return { worker: serializeWorker(worker, paidCycleStarts) };
       }
 
+      // DELETE /api/workers/:id
+      if (upperMethod === 'DELETE' && sub === '') {
+        db.workers = db.workers.filter((w) => w.id !== worker.id);
+        db.attendance = db.attendance.filter((a) => a.workerId !== worker.id);
+        db.entries = db.entries.filter((e) => e.workerId !== worker.id);
+        db.settlements = db.settlements.filter((s) => s.workerId !== worker.id);
+        await writeDb(db);
+        return { deleted: true, id: worker.id };
+      }
+
       // POST /api/workers/:id/left
       if (upperMethod === 'POST' && sub === '/left') {
         let leftDate = today;

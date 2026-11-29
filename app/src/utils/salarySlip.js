@@ -1,5 +1,5 @@
 import { formatTemplate, getStrings } from '../strings';
-import { formatDateShort, formatRupees } from './format';
+import { formatDateShort, formatPerDayRate, formatRupees } from './format';
 
 export function buildSalarySlipText({
   worker,
@@ -31,6 +31,11 @@ export function buildSalarySlipText({
     statusLine,
     '',
     formatTemplate(s.monthlySalary, { amount: formatRupees(summary.monthlySalary) }),
+    formatTemplate(s.perDayRate, {
+      salary: formatRupees(summary.monthlySalary),
+      days: summary.cycleDays,
+      rate: formatPerDayRate(summary.monthlySalary, summary.cycleDays),
+    }),
     formatTemplate(s.daysEmployed, {
       employed: summary.employedDays,
       total: summary.cycleDays,

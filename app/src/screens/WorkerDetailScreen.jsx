@@ -5,14 +5,16 @@ import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
-import { formatDateShort, formatRupees } from '../utils/format';
+import { formatDateShort, formatPerDayRate, formatRupees } from '../utils/format';
 import { buildSalarySlipText } from '../utils/salarySlip';
+import { confirmDeleteWorker } from '../utils/workerActions';
 import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
 import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ErrorState, LoadingState } from '../components/StatusViews';
 import { DayMarkModal } from '../components/DayMarkModal';
 import { AddEntryModal } from '../components/AddEntryModal';
+import { SettleLeftModal } from '../components/SettleLeftModal';
 
 const STATUS_COLORS = {
   present: COLORS.present,
@@ -70,6 +72,10 @@ export function WorkerDetailScreen({ navigation, route }) {
   const [entryModalType, setEntryModalType] = useState(null);
   const [entrySubmitting, setEntrySubmitting] = useState(false);
   const [entryError, setEntryError] = useState('');
+
+  const [settleLeftVisible, setSettleLeftVisible] = useState(false);
+  const [settleLeftSubmitting, setSettleLeftSubmitting] = useState(false);
+  const [settleLeftError, setSettleLeftError] = useState('');
 
   const [busyAction, setBusyAction] = useState(false);
 
@@ -250,6 +256,50 @@ export function WorkerDetailScreen({ navigation, route }) {
     proceedToPay();
   }
 
+  async function handleConfirmSettleLeft({ leftDate, payNow }) {
+    if (settleLeftSubmitting) return;
+    setSettleLeftSubmitting(true);
+    setSettleLeftError('');
+    setActionError('');
+    try {
+      await apiFetch(`/api/workers/${workerId}/left`, {
+        method: 'POST',
+        language,
+        body: { leftDate },
+      });
+
+      const freshRes = await apiFetch(
+        `/api/workers/${workerId}/cycle?date=${encodeURIComponent(leftDate)}`,
+        { language }
+      );
+      setCycleDate(freshRes.cycle.cycleStart);
+      setCycleData(freshRes);
+      setSettleLeftVisible(false);
+
+      if (payNow) {
+        if (freshRes.canMarkPaid) {
+          navigation.navigate('MarkPaid', {
+            worker: freshRes.worker,
+            cycle: freshRes.cycle,
+            summary: freshRes.summary,
+          });
+        } else if (freshRes.worker?.nextSalaryDate) {
+          await loadData(freshRes.worker.nextSalaryDate, { silent: true });
+          setCycleDate(freshRes.worker.nextSalaryDate);
+          if (freshRes.markPaidBlockedReason) {
+            setActionError(freshRes.markPaidBlockedReason);
+          }
+        }
+      } else {
+        await loadData(freshRes.cycle.cycleStart, { silent: true });
+      }
+    } catch (err) {
+      setSettleLeftError(err && err.message ? err.message : t.common.unexpectedError);
+    } finally {
+      setSettleLeftSubmitting(false);
+    }
+  }
+
   function confirmReopenSettlement(settlementItem) {
     if (busyAction) return;
     const rangeText = `${formatDateShort(settlementItem.cycleStart, { language })} – ${formatDateShort(settlementItem.cycleEnd, { includeYear: true, language })}`;
@@ -425,7 +475,8 @@ export function WorkerDetailScreen({ navigation, route }) {
               ? t.workerDetail.cycleStatusPaid
               : summary.isCycleEnded
                 ? t.workerDetail.cycleStatusEnded
-                : t.workerDetail.cycleStatusRunning}
+                : t.workerDetail.cycleStatusRunning}{' '}
+            • {formatTemplate(t.workerDetail.cycleDaysCount, { days: summary.cycleDays })}
           </Text>
         </View>
 
@@ -595,6 +646,32 @@ export function WorkerDetailScreen({ navigation, route }) {
 
         <View style={[styles.workingRow, styles.rowBorder]}>
           <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+            {formatTemplate(t.workerDetail.perDayRateRow, {
+              salary: formatRupees(summary.monthlySalary),
+              days: summary.cycleDays,
+            })}
+          </Text>
+          <Text style={[styles.workVal, { fontFamily: fonts.semiBold }]}>
+            {formatTemplate(t.workerDetail.perDayRateVal, {
+              rate: formatPerDayRate(summary.monthlySalary, summary.cycleDays),
+            })}
+          </Text>
+        </View>
+
+        <View style={[styles.workingRow, styles.rowBorder]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+            {t.workerDetail.workedDaysRow}
+          </Text>
+          <Text style={[styles.workVal, { fontFamily: fonts.semiBold }]}>
+            {formatTemplate(t.workerDetail.workedDaysVal, {
+              employed: summary.employedDays,
+              total: summary.cycleDays,
+            })}
+          </Text>
+        </View>
+
+        <View style={[styles.workingRow, styles.rowBorder]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
             {t.workerDetail.daysNotEmployed}
           </Text>
           <Text style={[styles.workVal, { fontFamily: fonts.semiBold }]}>
@@ -690,6 +767,19 @@ export function WorkerDetailScreen({ navigation, route }) {
               disabled={!canMarkPaid || busyAction}
               icon="payments"
             />
+
+            {!worker.leftDate ? (
+              <PrimaryButton
+                label={t.workerDetail.settleLeftButton}
+                onPress={() => {
+                  setSettleLeftError('');
+                  setSettleLeftVisible(true);
+                }}
+                variant="outlined"
+                disabled={busyAction}
+                icon="person-off"
+              />
+            ) : null}
 
             {!canMarkPaid && markPaidBlockedReason ? (
               <Text style={[styles.blockedHint, { fontFamily: fonts.regular }]}>
@@ -839,6 +929,28 @@ export function WorkerDetailScreen({ navigation, route }) {
         )}
       </View>
 
+      <View style={styles.sectionBox}>
+        <PrimaryButton
+          label={t.workerDetail.deleteWorkerButton}
+          onPress={() =>
+            confirmDeleteWorker({
+              worker,
+              language,
+              onStart: () => {
+                setBusyAction(true);
+                setActionError('');
+              },
+              onSuccess: () => navigation.goBack(),
+              onError: (msg) => setActionError(msg),
+              onFinally: () => setBusyAction(false),
+            })
+          }
+          variant="danger"
+          disabled={busyAction}
+          icon="delete-forever"
+        />
+      </View>
+
       <DayMarkModal
         visible={Boolean(selectedDay)}
         day={selectedDay}
@@ -858,6 +970,19 @@ export function WorkerDetailScreen({ navigation, route }) {
         serverError={entryError}
         onClose={() => setEntryModalType(null)}
         onSave={handleAddEntry}
+      />
+
+      <SettleLeftModal
+        visible={settleLeftVisible}
+        worker={worker}
+        cycle={cycle}
+        days={cycleData.days}
+        entries={entries}
+        today={today}
+        submitting={settleLeftSubmitting}
+        serverError={settleLeftError}
+        onClose={() => setSettleLeftVisible(false)}
+        onConfirm={handleConfirmSettleLeft}
       />
     </ScreenContainer>
   );

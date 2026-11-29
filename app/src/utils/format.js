@@ -1,4 +1,5 @@
 import { getStrings } from '../strings';
+import { getCycleForDate } from '../local/salary';
 
 const MONTHS_BY_LANG = {
   en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
@@ -91,6 +92,23 @@ export function formatRupees(amount) {
 }
 
 /**
+ * Formats a per-day rate from monthly salary and cycle days (whole rupee if exact, else 2 decimals).
+ */
+export function formatPerDayRate(monthlySalary, cycleDays) {
+  const sal = Number(monthlySalary);
+  const days = Number(cycleDays);
+  if (!Number.isFinite(sal) || sal <= 0 || !Number.isFinite(days) || days <= 0) {
+    return '₹0';
+  }
+  if (sal % days === 0) {
+    return formatRupees(sal / days);
+  }
+  const exact = (sal / days).toFixed(2);
+  const [intPart, decPart] = exact.split('.');
+  return `${formatRupees(Number(intPart))}.${decPart}`;
+}
+
+/**
  * Formats "YYYY-MM-DD" as "5 Nov" (or "5 Nov 2026" when includeYear is true).
  */
 export function formatDateShort(ymd, { includeYear = false, language = 'en' } = {}) {
@@ -121,36 +139,27 @@ export function formatDateWithDay(ymd, { language = 'en' } = {}) {
 }
 
 /**
+ * Returns { label, cycleDays, cycleStart, cycleEnd } from cycleStartDay and a reference date.
+ */
+export function previewCycleDetails(cycleStartDay, refYmd, language = 'en') {
+  const dayInt = Number(cycleStartDay);
+  if (!Number.isInteger(dayInt) || dayInt < 1 || dayInt > 31) return null;
+  const base = isValidYMD(refYmd) ? refYmd : getTodayKolkataLocal();
+  const cycle = getCycleForDate(base, dayInt);
+  const toWord = getStrings(language).common.toWord;
+  const label = `${formatDateShort(cycle.cycleStart, { language })} ${toWord} ${formatDateShort(cycle.cycleEnd, { language })}`;
+  return {
+    label,
+    cycleDays: cycle.cycleDays,
+    cycleStart: cycle.cycleStart,
+    cycleEnd: cycle.cycleEnd,
+  };
+}
+
+/**
  * Formats a cycle label preview like "5 Nov to 4 Dec" from cycleStartDay and a reference date.
  */
 export function previewCycleLabel(cycleStartDay, refYmd, language = 'en') {
-  const dayInt = Number(cycleStartDay);
-  if (!Number.isInteger(dayInt) || dayInt < 1 || dayInt > 31) return '';
-  const base = isValidYMD(refYmd) ? refYmd : getTodayKolkataLocal();
-  const [y, m] = base.split('-').map(Number);
-
-  const clampedStart = (yr, mo) => {
-    const dim = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
-    const d = Math.min(dayInt, dim);
-    return `${String(yr).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  };
-
-  let startYear = y;
-  let startMonth = m;
-  if (base < clampedStart(y, m)) {
-    if (m === 1) {
-      startYear = y - 1;
-      startMonth = 12;
-    } else {
-      startMonth = m - 1;
-    }
-  }
-  const cycleStart = clampedStart(startYear, startMonth);
-  const nextYear = startMonth === 12 ? startYear + 1 : startYear;
-  const nextMonth = startMonth === 12 ? 1 : startMonth + 1;
-  const nextStart = clampedStart(nextYear, nextMonth);
-  const cycleEnd = addDaysYMD(nextStart, -1);
-  const toWord = getStrings(language).common.toWord;
-
-  return `${formatDateShort(cycleStart, { language })} ${toWord} ${formatDateShort(cycleEnd, { language })}`;
+  const details = previewCycleDetails(cycleStartDay, refYmd, language);
+  return details ? details.label : '';
 }
