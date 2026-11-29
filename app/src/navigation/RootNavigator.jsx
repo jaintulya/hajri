@@ -25,18 +25,24 @@ function MainTabs() {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.secondaryInk,
+        tabBarInactiveTintColor: COLORS.mutedInk,
         tabBarStyle: {
           backgroundColor: COLORS.surface,
           borderTopColor: COLORS.border,
           borderTopWidth: 1,
-          minHeight: 64 + insets.bottom,
+          minHeight: 62 + insets.bottom,
           paddingTop: 6,
           paddingBottom: Math.max(8, insets.bottom),
+          elevation: 6,
+          shadowColor: COLORS.ink,
+          shadowOffset: { width: 0, height: -2 },
+          shadowOpacity: 0.05,
+          shadowRadius: 6,
         },
         tabBarLabelStyle: {
           fontFamily: fonts.semiBold,
-          fontSize: TYPE.label,
+          fontSize: TYPE.caption,
+          marginBottom: 2,
         },
         tabBarIcon: ({ color, size }) => {
           let name = 'fact-check';
@@ -68,6 +74,14 @@ function MainTabs() {
 export function RootNavigator() {
   const { t, fonts } = useLanguage();
 
+  const stackHeaderOptions = {
+    headerShown: true,
+    headerShadowVisible: false,
+    headerStyle: { backgroundColor: COLORS.surfaceElevated },
+    headerTintColor: COLORS.ink,
+    headerTitleStyle: { fontFamily: fonts.bold, fontSize: TYPE.title },
+  };
+
   return (
     <NavigationContainer>
       <AppStack.Navigator
@@ -80,33 +94,22 @@ export function RootNavigator() {
         <AppStack.Screen
           name="WorkerForm"
           component={WorkerFormScreen}
-          options={{
-            headerShown: true,
-            headerStyle: { backgroundColor: COLORS.surface },
-            headerTintColor: COLORS.ink,
-            headerTitleStyle: { fontFamily: fonts.bold, fontSize: TYPE.title },
-          }}
+          options={stackHeaderOptions}
         />
         <AppStack.Screen
           name="WorkerDetail"
           component={WorkerDetailScreen}
           options={{
-            headerShown: true,
+            ...stackHeaderOptions,
             title: t.workerDetail.title,
-            headerStyle: { backgroundColor: COLORS.surface },
-            headerTintColor: COLORS.ink,
-            headerTitleStyle: { fontFamily: fonts.bold, fontSize: TYPE.title },
           }}
         />
         <AppStack.Screen
           name="MarkPaid"
           component={MarkPaidScreen}
           options={{
-            headerShown: true,
+            ...stackHeaderOptions,
             title: t.markPaid.title,
-            headerStyle: { backgroundColor: COLORS.surface },
-            headerTintColor: COLORS.ink,
-            headerTitleStyle: { fontFamily: fonts.bold, fontSize: TYPE.title },
           }}
         />
       </AppStack.Navigator>

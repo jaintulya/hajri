@@ -1,24 +1,33 @@
 export const COLORS = {
-  background: '#F7F4ED',
+  // Warm paper-ledger palette
+  background: '#F5F1E8',
   surface: '#FFFFFF',
-  ink: '#1F2421',
-  secondaryInk: '#4F5752',
-  primary: '#1D4E6F',
-  present: '#1E6B3C',
-  half: '#8A5200',
-  absent: '#A8322A',
-  paidLeave: '#2F5D9B',
-  holiday: '#55606A',
-  border: '#D8D2C4',
+  surfaceElevated: '#FCFBF7',
+  ink: '#1C231F',
+  secondaryInk: '#59615B',
+  mutedInk: '#8A8F89',
+  primary: '#194A6B',
+  primaryDark: '#12364F',
 
-  // Subtle flat register row & notice fills
-  rowAlt: '#F1EDE3',
-  primaryTint: '#E9F0F5',
-  presentTint: '#E8F2EC',
-  halfTint: '#F7EFE2',
-  absentTint: '#F7EAE9',
-  paidLeaveTint: '#EAF0F8',
-  holidayTint: '#ECEFF1',
+  // Attendance stamp inks
+  present: '#176B3A',
+  half: '#9A5B00',
+  absent: '#B03028',
+  paidLeave: '#285A99',
+  holiday: '#525E69',
+  whatsapp: '#1B7A43',
+
+  // Hairlines & subtle surface tints
+  border: '#E5DFD2',
+  borderStrong: '#CFC7B6',
+  track: '#EAE4D6',
+  rowAlt: '#F3EFE6',
+  primaryTint: '#EBF2F7',
+  presentTint: '#E6F4EC',
+  halfTint: '#FBF0DF',
+  absentTint: '#FCEBE9',
+  paidLeaveTint: '#EBF1FA',
+  holidayTint: '#EFF2F5',
 };
 
 export const SPACING = {
@@ -29,19 +38,49 @@ export const SPACING = {
   xl: 32,
 };
 
-export const RADIUS = 8;
+export const RADIUS = 12;
+
+export const RADII = {
+  sm: 8,
+  md: 12,
+  lg: 16,
+  sheet: 22,
+  pill: 999,
+};
+
+export const SHADOW = {
+  card: {
+    shadowColor: '#1C231F',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  floating: {
+    shadowColor: '#1C231F',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+};
 
 export const TOUCH = {
   minTarget: 48,
-  mainButton: 56,
+  mainButton: 52,
 };
 
 export const TYPE = {
-  label: 15,
-  body: 17,
-  title: 20,
+  caption: 13,
+  label: 14,
+  body: 16,
+  title: 19,
   heading: 24,
   money: 32,
+};
+
+export const TABULAR_NUMS = {
+  fontVariant: ['tabular-nums'],
 };
 
 export function getFonts(language = 'en') {

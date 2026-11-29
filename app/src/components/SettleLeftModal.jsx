@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import { calculateCycleSalary } from '../local/salary';
@@ -23,6 +23,7 @@ import {
 } from '../utils/format';
 import { PrimaryButton } from './PrimaryButton';
 import { InlineBanner } from './ScreenContainer';
+import { SheetHeader } from './LedgerUI';
 
 export function SettleLeftModal({
   visible,
@@ -81,12 +82,11 @@ export function SettleLeftModal({
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Text style={[styles.title, { fontFamily: fonts.bold }]}>
-              {t.settleLeft.title}
-            </Text>
-            <Text style={[styles.subtitle, { fontFamily: fonts.regular }]}>
-              {t.settleLeft.subtitle}
-            </Text>
+            <SheetHeader
+              title={t.settleLeft.title}
+              subtitle={t.settleLeft.subtitle}
+              onClose={onClose}
+            />
 
             {serverError ? (
               <View style={styles.gap}>
@@ -192,6 +192,7 @@ export function SettleLeftModal({
                   <Text
                     style={[
                       styles.totalVal,
+                      TABULAR_NUMS,
                       {
                         color: preview.workerOwes > 0 ? COLORS.absent : COLORS.present,
                         fontFamily: fonts.bold,
@@ -231,15 +232,10 @@ export function SettleLeftModal({
               <PrimaryButton
                 label={t.settleLeft.markOnlyButton}
                 onPress={() => onConfirm({ leftDate, payNow: false })}
-                variant="outlined"
+                variant="soft"
+                size="sm"
                 disabled={submitting}
                 icon="person-off"
-              />
-              <PrimaryButton
-                label={t.common.cancel}
-                onPress={onClose}
-                variant="outlined"
-                disabled={submitting}
               />
             </View>
           </ScrollView>
@@ -252,27 +248,17 @@ export function SettleLeftModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(31, 36, 33, 0.45)',
+    backgroundColor: 'rgba(28, 35, 31, 0.48)',
     justifyContent: 'flex-end',
   },
   sheet: {
     backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 14,
-    borderTopRightRadius: 14,
-    borderTopWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.md,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: SPACING.md + 4,
+    paddingTop: SPACING.sm + 4,
+    paddingBottom: SPACING.lg,
     maxHeight: '90%',
-  },
-  title: {
-    fontSize: TYPE.heading,
-    color: COLORS.ink,
-  },
-  subtitle: {
-    fontSize: TYPE.label,
-    color: COLORS.secondaryInk,
-    marginTop: 2,
-    marginBottom: SPACING.md,
   },
   gap: {
     marginTop: SPACING.md,
@@ -286,7 +272,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH.minTarget + 4,
     borderWidth: 1.5,
     borderColor: COLORS.border,
-    borderRadius: RADIUS,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.sm + 4,
     flexDirection: 'row',
@@ -306,8 +292,8 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADIUS,
-    backgroundColor: COLORS.rowAlt,
+    borderRadius: RADII.lg,
+    backgroundColor: COLORS.surfaceElevated,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.xs,
   },

@@ -88,6 +88,18 @@ export async function clearAllLocalData() {
   });
 }
 
+export async function getLocalStats() {
+  return withQueue(async () => {
+    const db = await readDb();
+    return {
+      workersCount: db.workers.length,
+      activeCount: db.workers.filter((w) => !w.leftDate).length,
+      attendanceCount: db.attendance.length,
+      settlementsCount: db.settlements.length,
+    };
+  });
+}
+
 // --- Input validators ---
 
 function validateText(raw, label, maxLength = 80) {
@@ -685,6 +697,17 @@ export async function handleLocalRequest(
           (a) => !(a.workerId === worker.id && a.date > leftDate)
         );
         worker.leftDate = leftDate;
+        worker.updatedAt = new Date().toISOString();
+        await writeDb(db);
+        return { worker: serializeWorker(worker, paidCycleStarts) };
+      }
+
+      // POST /api/workers/:id/rejoin
+      if (upperMethod === 'POST' && sub === '/rejoin') {
+        const paidCycleStarts = db.settlements
+          .filter((s) => s.workerId === worker.id)
+          .map((s) => s.cycleStart);
+        worker.leftDate = null;
         worker.updatedAt = new Date().toISOString();
         await writeDb(db);
         return { worker: serializeWorker(worker, paidCycleStarts) };

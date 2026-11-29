@@ -1,14 +1,14 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING, TYPE } from '../theme';
+import { COLORS, RADII, SHADOW, SPACING, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { PrimaryButton } from './PrimaryButton';
 
 export function LoadingState({ message }) {
   const { t, fonts } = useLanguage();
   return (
-    <View style={styles.box}>
+    <View style={[styles.box, SHADOW.card]}>
       <ActivityIndicator size="large" color={COLORS.primary} />
       <Text style={[styles.body, { fontFamily: fonts.regular, marginTop: SPACING.sm }]}>
         {message || t.common.loading}
@@ -20,8 +20,10 @@ export function LoadingState({ message }) {
 export function EmptyState({ icon = 'menu-book', title, body, actionLabel, onAction }) {
   const { fonts } = useLanguage();
   return (
-    <View style={styles.box}>
-      <MaterialIcons name={icon} size={36} color={COLORS.secondaryInk} />
+    <View style={[styles.box, SHADOW.card]}>
+      <View style={styles.iconCircle}>
+        <MaterialIcons name={icon} size={28} color={COLORS.primary} />
+      </View>
       <Text style={[styles.title, { fontFamily: fonts.bold }]}>{title}</Text>
       <Text style={[styles.body, { fontFamily: fonts.regular }]}>{body}</Text>
       {actionLabel && onAction ? (
@@ -38,8 +40,10 @@ export function EmptyState({ icon = 'menu-book', title, body, actionLabel, onAct
 export function ErrorState({ message, onRetry, secondaryLabel, onSecondary }) {
   const { t, fonts } = useLanguage();
   return (
-    <View style={styles.box}>
-      <MaterialIcons name="error-outline" size={36} color={COLORS.absent} />
+    <View style={[styles.box, SHADOW.card]}>
+      <View style={[styles.iconCircle, { backgroundColor: COLORS.absentTint }]}>
+        <MaterialIcons name="error-outline" size={28} color={COLORS.absent} />
+      </View>
       <Text style={[styles.title, { fontFamily: fonts.bold, color: COLORS.absent }]}>
         {message || t.common.unexpectedError}
       </Text>
@@ -68,24 +72,32 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADIUS,
+    borderRadius: RADII.lg,
     padding: SPACING.lg,
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: SPACING.md,
   },
+  iconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.primaryTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   title: {
     fontSize: TYPE.title,
     color: COLORS.ink,
     textAlign: 'center',
-    marginTop: SPACING.sm,
+    marginTop: SPACING.sm + 4,
   },
   body: {
     fontSize: TYPE.body,
     color: COLORS.secondaryInk,
     textAlign: 'center',
     marginTop: SPACING.xs,
-    lineHeight: 24,
+    lineHeight: 23,
   },
   actionBtn: {
     marginTop: SPACING.md,

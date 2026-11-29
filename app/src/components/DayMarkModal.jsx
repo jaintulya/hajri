@@ -1,18 +1,19 @@
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import { formatDateWithDay } from '../utils/format';
 import { InlineBanner } from './ScreenContainer';
+import { SheetHeader } from './LedgerUI';
 
 const STATUS_OPTIONS = [
-  { key: 'present', icon: 'check', color: COLORS.present, futureAllowed: false },
-  { key: 'half', icon: 'timelapse', color: COLORS.half, futureAllowed: false },
-  { key: 'absent', icon: 'close', color: COLORS.absent, futureAllowed: false },
-  { key: 'paid_leave', icon: 'event-available', color: COLORS.paidLeave, futureAllowed: true },
-  { key: 'holiday', icon: 'event', color: COLORS.holiday, futureAllowed: true },
+  { key: 'present', icon: 'check', color: COLORS.present, tint: COLORS.presentTint, futureAllowed: false },
+  { key: 'half', icon: 'timelapse', color: COLORS.half, tint: COLORS.halfTint, futureAllowed: false },
+  { key: 'absent', icon: 'close', color: COLORS.absent, tint: COLORS.absentTint, futureAllowed: false },
+  { key: 'paid_leave', icon: 'event-available', color: COLORS.paidLeave, tint: COLORS.paidLeaveTint, futureAllowed: true },
+  { key: 'holiday', icon: 'event', color: COLORS.holiday, tint: COLORS.holidayTint, futureAllowed: true },
 ];
 
 export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear }) {
@@ -20,14 +21,15 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
   if (!day) return null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={saving ? undefined : onClose}>
         <Pressable style={styles.sheet} onPress={() => {}}>
-          <Text style={[styles.title, { fontFamily: fonts.bold }]}>
-            {formatTemplate(t.workerDetail.dayModalTitle, {
+          <SheetHeader
+            title={formatTemplate(t.workerDetail.dayModalTitle, {
               date: formatDateWithDay(day.date, { language }),
             })}
-          </Text>
+            onClose={saving ? undefined : onClose}
+          />
 
           {day.isFuture ? (
             <View style={styles.bannerGap}>
@@ -53,23 +55,27 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
                   style={({ pressed }) => [
                     styles.optionBtn,
                     {
-                      backgroundColor: selected ? opt.color : COLORS.surface,
-                      borderColor: disabled && !selected ? COLORS.border : opt.color,
+                      backgroundColor: selected ? opt.color : opt.tint,
+                      borderColor: disabled && !selected ? COLORS.border : selected ? opt.color : COLORS.border,
                       opacity: disabled && !selected ? 0.45 : pressed ? 0.85 : 1,
                     },
                   ]}
                 >
-                  <MaterialIcons
-                    name={opt.icon}
-                    size={22}
-                    color={
-                      selected
-                        ? COLORS.surface
-                        : disabled
-                          ? COLORS.secondaryInk
-                          : opt.color
-                    }
-                  />
+                  <View
+                    style={[
+                      styles.stampPill,
+                      { backgroundColor: selected ? 'rgba(255,255,255,0.22)' : COLORS.surface },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.stampText,
+                        { color: selected ? COLORS.surface : opt.color, fontFamily: fonts.bold },
+                      ]}
+                    >
+                      {t.statusStamps[opt.key]}
+                    </Text>
+                  </View>
                   <Text
                     style={[
                       styles.optionText,
@@ -78,13 +84,18 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
                           ? COLORS.surface
                           : disabled
                             ? COLORS.secondaryInk
-                            : opt.color,
+                            : COLORS.ink,
                         fontFamily: fonts.semiBold,
                       },
                     ]}
                   >
-                    {t.statuses[opt.key]} ({t.statusStamps[opt.key]})
+                    {t.statuses[opt.key]}
                   </Text>
+                  <MaterialIcons
+                    name={selected ? 'check-circle' : opt.icon}
+                    size={20}
+                    color={selected ? COLORS.surface : disabled ? COLORS.mutedInk : opt.color}
+                  />
                 </Pressable>
               );
             })}
@@ -98,12 +109,12 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
                   styles.optionBtn,
                   {
                     backgroundColor: COLORS.surface,
-                    borderColor: COLORS.absent,
+                    borderColor: '#ECC2BF',
                     opacity: saving ? 0.5 : pressed ? 0.85 : 1,
                   },
                 ]}
               >
-                <MaterialIcons name="backspace" size={22} color={COLORS.absent} />
+                <MaterialIcons name="backspace" size={20} color={COLORS.absent} />
                 <Text
                   style={[
                     styles.optionText,
@@ -115,18 +126,6 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
               </Pressable>
             ) : null}
           </ScrollView>
-
-          <Pressable
-            onPress={onClose}
-            disabled={saving}
-            accessibilityRole="button"
-            style={styles.cancelBtn}
-          >
-            <MaterialIcons name="close" size={20} color={COLORS.secondaryInk} />
-            <Text style={[styles.cancelText, { fontFamily: fonts.semiBold }]}>
-              {t.common.cancel}
-            </Text>
-          </Pressable>
         </Pressable>
       </Pressable>
     </Modal>
@@ -136,22 +135,17 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(31, 36, 33, 0.45)',
+    backgroundColor: 'rgba(28, 35, 31, 0.48)',
     justifyContent: 'flex-end',
-    padding: SPACING.md,
   },
   sheet: {
     backgroundColor: COLORS.surface,
-    borderRadius: RADIUS,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.md,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: SPACING.md + 4,
+    paddingTop: SPACING.sm + 4,
+    paddingBottom: SPACING.lg,
     maxHeight: '85%',
-  },
-  title: {
-    fontSize: TYPE.title,
-    color: COLORS.ink,
-    marginBottom: SPACING.sm,
   },
   bannerGap: {
     marginBottom: SPACING.sm,
@@ -161,30 +155,25 @@ const styles = StyleSheet.create({
   },
   optionBtn: {
     minHeight: TOUCH.mainButton,
-    borderRadius: RADIUS,
-    borderWidth: 1.5,
+    borderRadius: RADII.md,
+    borderWidth: 1,
     paddingHorizontal: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: SPACING.sm + 2,
   },
-  optionText: {
-    fontSize: TYPE.body,
-  },
-  cancelBtn: {
-    minHeight: TOUCH.minTarget,
-    borderRadius: RADIUS,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.background,
-    flexDirection: 'row',
+  stampPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.xs,
-    marginTop: SPACING.md,
   },
-  cancelText: {
+  stampText: {
+    fontSize: TYPE.label,
+  },
+  optionText: {
+    flex: 1,
     fontSize: TYPE.body,
-    color: COLORS.secondaryInk,
   },
 });

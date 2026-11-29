@@ -10,16 +10,19 @@ import {
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { formatDateShort, pickerDateToYMD, ymdToPickerDate } from '../utils/format';
 import { FormField } from './FormField';
 import { PrimaryButton } from './PrimaryButton';
 import { InlineBanner } from './ScreenContainer';
+import { SegmentedTabs, SheetHeader } from './LedgerUI';
 
 export function AddEntryModal({
   visible,
   entryType, // 'advance' | 'extra'
+  allowTypeSwitch = false,
+  subtitle = null,
   defaultDate,
   minDate,
   maxDate,
@@ -29,6 +32,7 @@ export function AddEntryModal({
   onSave,
 }) {
   const { t, fonts, language } = useLanguage();
+  const [selectedType, setSelectedType] = useState(entryType || 'advance');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(defaultDate);
   const [note, setNote] = useState('');
@@ -37,6 +41,7 @@ export function AddEntryModal({
 
   useEffect(() => {
     if (visible) {
+      setSelectedType(entryType || 'advance');
       setAmount('');
       setNote('');
       setAmountError('');
@@ -53,10 +58,10 @@ export function AddEntryModal({
       return;
     }
     setAmountError('');
-    onSave({ type: entryType, amount: amt, date, note: note.trim() });
+    onSave({ type: selectedType, amount: amt, date, note: note.trim() });
   }
 
-  const isAdvance = entryType === 'advance';
+  const isAdvance = selectedType === 'advance';
   const title = isAdvance
     ? t.workerDetail.entryModal.advanceTitle
     : t.workerDetail.entryModal.extraTitle;
@@ -66,7 +71,19 @@ export function AddEntryModal({
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Text style={[styles.title, { fontFamily: fonts.bold }]}>{title}</Text>
+            <SheetHeader title={title} subtitle={subtitle} onClose={onClose} />
+
+            {allowTypeSwitch ? (
+              <SegmentedTabs
+                value={selectedType}
+                onChange={setSelectedType}
+                style={styles.typeSwitch}
+                items={[
+                  { key: 'advance', label: t.workerDetail.advanceRow, icon: 'remove-circle-outline' },
+                  { key: 'extra', label: t.workerDetail.extraRow, icon: 'add-circle-outline' },
+                ]}
+              />
+            ) : null}
 
             {serverError ? (
               <View style={styles.bannerGap}>
@@ -140,12 +157,6 @@ export function AddEntryModal({
                 loading={submitting}
                 icon="check"
               />
-              <PrimaryButton
-                label={t.common.cancel}
-                onPress={onClose}
-                variant="outlined"
-                disabled={submitting}
-              />
             </View>
           </ScrollView>
         </View>
@@ -157,21 +168,19 @@ export function AddEntryModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(31, 36, 33, 0.45)',
+    backgroundColor: 'rgba(28, 35, 31, 0.48)',
     justifyContent: 'flex-end',
   },
   sheet: {
     backgroundColor: COLORS.surface,
-    borderTopLeftRadius: RADIUS,
-    borderTopRightRadius: RADIUS,
-    borderTopWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.md,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: SPACING.md + 4,
+    paddingTop: SPACING.sm + 4,
+    paddingBottom: SPACING.lg,
     maxHeight: '90%',
   },
-  title: {
-    fontSize: TYPE.title,
-    color: COLORS.ink,
+  typeSwitch: {
     marginBottom: SPACING.md,
   },
   bannerGap: {
@@ -186,7 +195,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH.minTarget + 4,
     borderWidth: 1.5,
     borderColor: COLORS.border,
-    borderRadius: RADIUS,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.sm + 4,
     flexDirection: 'row',
@@ -204,7 +213,6 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
   },
   actions: {
-    gap: SPACING.sm,
     marginTop: SPACING.xs,
   },
 });

@@ -9,11 +9,12 @@ import {
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import { formatDateWithDay } from '../utils/format';
 import { PrimaryButton } from './PrimaryButton';
+import { AvatarBadge, SheetHeader } from './LedgerUI';
 
 export function GiveHolidayModal({
   visible,
@@ -83,14 +84,13 @@ export function GiveHolidayModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
-          <Text style={[styles.title, { fontFamily: fonts.bold }]}>
-            {t.today.giveHolidayTitle}
-          </Text>
-          <Text style={[styles.subtitle, { fontFamily: fonts.regular }]}>
-            {formatTemplate(t.today.giveHolidaySubtitle, {
+          <SheetHeader
+            title={t.today.giveHolidayTitle}
+            subtitle={formatTemplate(t.today.giveHolidaySubtitle, {
               date: formatDateWithDay(date, { language }),
             })}
-          </Text>
+            onClose={onClose}
+          />
 
           <View style={styles.quickRow}>
             <Pressable onPress={selectAll} style={styles.quickBtn}>
@@ -120,12 +120,13 @@ export function GiveHolidayModal({
                 <Pressable
                   key={worker.id}
                   onPress={() => toggleWorker(worker.id)}
-                  style={[styles.row, index > 0 && styles.rowBorder]}
+                  style={[styles.row, index > 0 && styles.rowBorder, checked && styles.rowChecked]}
                 >
-                  <MaterialIcons
-                    name={checked ? 'check-box' : 'check-box-outline-blank'}
-                    size={24}
-                    color={checked ? COLORS.primary : COLORS.secondaryInk}
+                  <AvatarBadge
+                    name={worker.name}
+                    category={worker.category}
+                    status={worker.status}
+                    size={38}
                   />
                   <View style={styles.rowBody}>
                     <Text style={[styles.rowName, { fontFamily: fonts.bold }]}>
@@ -138,6 +139,11 @@ export function GiveHolidayModal({
                         : ''}
                     </Text>
                   </View>
+                  <MaterialIcons
+                    name={checked ? 'check-box' : 'check-box-outline-blank'}
+                    size={24}
+                    color={checked ? COLORS.primary : COLORS.mutedInk}
+                  />
                 </Pressable>
               );
             })}
@@ -151,12 +157,6 @@ export function GiveHolidayModal({
               loading={submitting}
               icon="event"
             />
-            <PrimaryButton
-              label={t.common.cancel}
-              onPress={onClose}
-              variant="outlined"
-              disabled={submitting}
-            />
           </View>
         </View>
       </View>
@@ -167,43 +167,33 @@ export function GiveHolidayModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(31, 36, 33, 0.45)',
+    backgroundColor: 'rgba(28, 35, 31, 0.48)',
     justifyContent: 'flex-end',
   },
   sheet: {
     backgroundColor: COLORS.surface,
-    borderTopLeftRadius: RADIUS,
-    borderTopRightRadius: RADIUS,
-    borderTopWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.md,
-    maxHeight: '85%',
-  },
-  title: {
-    fontSize: TYPE.title,
-    color: COLORS.ink,
-  },
-  subtitle: {
-    fontSize: TYPE.label,
-    color: COLORS.secondaryInk,
-    marginTop: SPACING.xs,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: SPACING.md + 4,
+    paddingTop: SPACING.sm + 4,
+    paddingBottom: SPACING.lg,
+    maxHeight: '86%',
   },
   quickRow: {
     flexDirection: 'row',
     gap: SPACING.sm,
-    marginTop: SPACING.sm,
     marginBottom: SPACING.xs,
   },
   quickBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm,
+    minHeight: 40,
+    paddingHorizontal: SPACING.sm + 4,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADIUS,
-    backgroundColor: COLORS.background,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceElevated,
   },
   quickText: {
     fontSize: TYPE.label,
@@ -212,20 +202,23 @@ const styles = StyleSheet.create({
   list: {
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADIUS,
+    borderRadius: RADII.md,
     marginVertical: SPACING.sm,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
-    minHeight: TOUCH.minTarget + 8,
+    gap: SPACING.sm + 2,
+    minHeight: TOUCH.mainButton,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    paddingVertical: SPACING.sm + 2,
   },
   rowBorder: {
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
+  },
+  rowChecked: {
+    backgroundColor: COLORS.primaryTint,
   },
   rowBody: {
     flex: 1,
@@ -237,9 +230,9 @@ const styles = StyleSheet.create({
   rowMeta: {
     fontSize: TYPE.label,
     color: COLORS.secondaryInk,
+    marginTop: 1,
   },
   actions: {
-    gap: SPACING.sm,
     marginTop: SPACING.xs,
   },
 });

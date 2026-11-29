@@ -12,9 +12,10 @@ import {
   pickerDateToYMD,
   ymdToPickerDate,
 } from '../utils/format';
-import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
 import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { AvatarBadge, SegmentedTabs } from '../components/LedgerUI';
 
 const METHODS = [
   { key: 'cash', icon: 'payments' },
@@ -63,19 +64,23 @@ export function MarkPaidScreen({ navigation, route }) {
 
   return (
     <ScreenContainer>
-      <View style={styles.panel}>
-        <Text style={[styles.workerName, { fontFamily: fonts.bold }]}>{worker.name}</Text>
-        <Text style={[styles.workerRole, { fontFamily: fonts.regular }]}>
-          {worker.role} • {t.markPaid.cycleLabel}:{' '}
-          {formatDateShort(cycle.cycleStart, { language })} {t.common.toWord}{' '}
-          {formatDateShort(cycle.cycleEnd, { includeYear: true, language })}
-        </Text>
+      <View style={[styles.panel, SHADOW.card]}>
+        <View style={styles.workerHeader}>
+          <AvatarBadge name={worker.name} category={worker.category} size={46} />
+          <View style={styles.workerMeta}>
+            <Text style={[styles.workerName, { fontFamily: fonts.bold }]}>{worker.name}</Text>
+            <Text style={[styles.workerRole, { fontFamily: fonts.regular }]}>
+              {worker.role} • {formatDateShort(cycle.cycleStart, { language })} {t.common.toWord}{' '}
+              {formatDateShort(cycle.cycleEnd, { includeYear: true, language })}
+            </Text>
+          </View>
+        </View>
 
         <View style={styles.amountBox}>
           <Text style={[styles.amountLabel, { fontFamily: fonts.semiBold }]}>
             {amountLabel}
           </Text>
-          <Text style={[styles.amountValue, { fontFamily: fonts.bold }]}>
+          <Text style={[styles.amountValue, TABULAR_NUMS, { fontFamily: fonts.bold }]}>
             {formatRupees(summary.paymentAmount)}
           </Text>
         </View>
@@ -122,46 +127,16 @@ export function MarkPaidScreen({ navigation, route }) {
         <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
           {t.markPaid.methodLabel}
         </Text>
-        <View style={styles.methodRow}>
-          {METHODS.map((item) => {
-            const selected = method === item.key;
-            return (
-              <Pressable
-                key={item.key}
-                onPress={() => setMethod(item.key)}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                style={[
-                  styles.methodBtn,
-                  {
-                    backgroundColor: selected ? COLORS.primary : COLORS.surface,
-                    borderColor: selected ? COLORS.primary : COLORS.border,
-                  },
-                ]}
-              >
-                <MaterialIcons
-                  name={item.icon}
-                  size={20}
-                  color={selected ? COLORS.surface : COLORS.ink}
-                />
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.75}
-                  style={[
-                    styles.methodText,
-                    {
-                      color: selected ? COLORS.surface : COLORS.ink,
-                      fontFamily: fonts.semiBold,
-                    },
-                  ]}
-                >
-                  {t.paymentMethods[item.key]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SegmentedTabs
+          value={method}
+          onChange={setMethod}
+          style={styles.methodTrack}
+          items={METHODS.map((item) => ({
+            key: item.key,
+            label: t.paymentMethods[item.key],
+            icon: item.icon,
+          }))}
+        />
 
         <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
           {t.markPaid.paidOnLabel}
@@ -171,7 +146,7 @@ export function MarkPaidScreen({ navigation, route }) {
           accessibilityRole="button"
           style={styles.dateBtn}
         >
-          <MaterialIcons name="calendar-today" size={20} color={COLORS.primary} />
+          <MaterialIcons name="calendar-today" size={19} color={COLORS.primary} />
           <Text style={[styles.dateText, { fontFamily: fonts.semiBold }]}>
             {formatDateShort(paidOn, { includeYear: true, language })}
           </Text>
@@ -210,35 +185,44 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADIUS,
+    borderRadius: RADII.lg,
     padding: SPACING.md,
   },
+  workerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+  },
+  workerMeta: {
+    flex: 1,
+  },
   workerName: {
-    fontSize: TYPE.heading,
+    fontSize: TYPE.title,
     color: COLORS.ink,
   },
   workerRole: {
-    fontSize: TYPE.body,
+    fontSize: TYPE.caption + 1,
     color: COLORS.secondaryInk,
-    marginTop: 2,
+    marginTop: 1,
   },
   amountBox: {
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: SPACING.md,
+    backgroundColor: COLORS.presentTint,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: '#CBE3D3',
+    padding: SPACING.md,
     marginVertical: SPACING.md,
   },
   amountLabel: {
-    fontSize: TYPE.label,
-    color: COLORS.secondaryInk,
+    fontSize: TYPE.caption,
+    color: COLORS.present,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
   amountValue: {
     fontSize: TYPE.money,
     color: COLORS.present,
-    marginTop: SPACING.xs,
+    marginTop: 2,
   },
   bannerGap: {
     marginBottom: SPACING.md,
@@ -248,30 +232,15 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
     marginBottom: SPACING.xs,
   },
-  methodRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
+  methodTrack: {
     marginBottom: SPACING.md,
-  },
-  methodBtn: {
-    flex: 1,
-    minHeight: TOUCH.mainButton,
-    borderRadius: RADIUS,
-    borderWidth: 1.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.xs,
-  },
-  methodText: {
-    fontSize: TYPE.body,
   },
   dateBtn: {
     minHeight: TOUCH.minTarget + 4,
     borderWidth: 1.5,
     borderColor: COLORS.border,
-    borderRadius: RADIUS,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: SPACING.sm + 4,
     flexDirection: 'row',
     alignItems: 'center',

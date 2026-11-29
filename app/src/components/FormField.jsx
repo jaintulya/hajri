@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 
 export function FormField({
@@ -51,7 +51,11 @@ export function FormField({
           editable={editable}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          style={[styles.input, { fontFamily: fonts.regular }]}
+          style={[
+            styles.input,
+            keyboardType === 'number-pad' && TABULAR_NUMS,
+            { fontFamily: fonts.regular },
+          ]}
         />
         {rightAction ? (
           <Pressable
@@ -95,7 +99,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: TOUCH.minTarget + 4,
     borderWidth: 1.5,
-    borderRadius: RADIUS,
+    borderRadius: RADII.md,
     paddingHorizontal: SPACING.sm + 4,
   },
   input: {
