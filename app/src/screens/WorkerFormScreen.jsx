@@ -10,7 +10,6 @@ import {
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { MaterialIcons } from '@expo/vector-icons';
 import { apiFetch } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import {
@@ -31,7 +30,6 @@ export function WorkerFormScreen({ navigation, route }) {
   const isEditing = Boolean(editingWorker);
   const isLockedCycleFields = Boolean(editingWorker && editingWorker.hasSettlements);
 
-  const { token } = useAuth();
   const { t, fonts, language } = useLanguage();
 
   const initialCategory = editingWorker ? editingWorker.category : 'house';
@@ -134,14 +132,12 @@ export function WorkerFormScreen({ navigation, route }) {
       if (isEditing) {
         await apiFetch(`/api/workers/${editingWorker.id}`, {
           method: 'PUT',
-          token,
           language,
           body: payload,
         });
       } else {
         await apiFetch('/api/workers', {
           method: 'POST',
-          token,
           language,
           body: payload,
         });
@@ -172,7 +168,6 @@ export function WorkerFormScreen({ navigation, route }) {
             try {
               await apiFetch(`/api/workers/${editingWorker.id}/left`, {
                 method: 'POST',
-                token,
                 language,
                 body: { leftDate: chosenLeftDate },
               });

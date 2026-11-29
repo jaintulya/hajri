@@ -1,9 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getStrings } from '../strings';
 import { getFonts } from '../theme';
-import { getSecureItem, setSecureItem } from '../utils/storage';
 
-const LANGUAGE_KEY = 'hajri_language';
+const LANGUAGE_KEY = '@hajri_language_v1';
 
 const LanguageContext = createContext(null);
 
@@ -12,11 +12,13 @@ export function LanguageProvider({ children }) {
 
   useEffect(() => {
     let active = true;
-    getSecureItem(LANGUAGE_KEY).then((saved) => {
-      if (active && (saved === 'en' || saved === 'hi' || saved === 'gu')) {
-        setLanguageState(saved);
-      }
-    });
+    AsyncStorage.getItem(LANGUAGE_KEY)
+      .then((saved) => {
+        if (active && (saved === 'en' || saved === 'hi' || saved === 'gu')) {
+          setLanguageState(saved);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -25,7 +27,11 @@ export function LanguageProvider({ children }) {
   const setLanguage = useCallback(async (nextLang) => {
     const valid = nextLang === 'hi' || nextLang === 'gu' ? nextLang : 'en';
     setLanguageState(valid);
-    await setSecureItem(LANGUAGE_KEY, valid);
+    try {
+      await AsyncStorage.setItem(LANGUAGE_KEY, valid);
+    } catch {
+      // Ignore storage write error
+    }
   }, []);
 
   const value = useMemo(

@@ -3,7 +3,6 @@ import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import { formatDateShort, formatRupees } from '../utils/format';
@@ -53,7 +52,6 @@ function buildCalendarWeeks(days) {
 
 export function WorkerDetailScreen({ navigation, route }) {
   const { workerId } = route.params;
-  const { token } = useAuth();
   const { t, fonts, language } = useLanguage();
 
   const [cycleDate, setCycleDate] = useState(null);
@@ -83,8 +81,8 @@ export function WorkerDetailScreen({ navigation, route }) {
       try {
         const cycleQuery = targetDate ? `?date=${encodeURIComponent(targetDate)}` : '';
         const [cycleRes, settlementsRes] = await Promise.all([
-          apiFetch(`/api/workers/${workerId}/cycle${cycleQuery}`, { token, language }),
-          apiFetch(`/api/workers/${workerId}/settlements`, { token, language }),
+          apiFetch(`/api/workers/${workerId}/cycle${cycleQuery}`, { language }),
+          apiFetch(`/api/workers/${workerId}/settlements`, { language }),
         ]);
         hasLoadedRef.current = true;
         setCycleData(cycleRes);
@@ -101,7 +99,7 @@ export function WorkerDetailScreen({ navigation, route }) {
         setRefreshing(false);
       }
     },
-    [workerId, cycleDate, token, language, t.common.unexpectedError]
+    [workerId, cycleDate, language, t.common.unexpectedError]
   );
 
   useFocusEffect(
@@ -122,7 +120,6 @@ export function WorkerDetailScreen({ navigation, route }) {
     try {
       await apiFetch('/api/attendance', {
         method: 'PUT',
-        token,
         language,
         body: { workerId, date, status },
       });
@@ -143,7 +140,7 @@ export function WorkerDetailScreen({ navigation, route }) {
     try {
       await apiFetch(
         `/api/attendance?workerId=${encodeURIComponent(workerId)}&date=${encodeURIComponent(date)}`,
-        { method: 'DELETE', token, language }
+        { method: 'DELETE', language }
       );
       setSelectedDay(null);
       await loadData(cycleData.cycle.cycleStart, { silent: true });
@@ -162,7 +159,6 @@ export function WorkerDetailScreen({ navigation, route }) {
     try {
       await apiFetch(`/api/workers/${workerId}/entries`, {
         method: 'POST',
-        token,
         language,
         body: { type, amount, date, note },
       });
@@ -184,7 +180,7 @@ export function WorkerDetailScreen({ navigation, route }) {
       formatTemplate(t.workerDetail.deleteEntryBody, {
         type: typeLabel,
         amount: formatRupees(entry.amount),
-        date: formatDateShort(entry.date, { includeYear: true }),
+        date: formatDateShort(entry.date, { includeYear: true, language }),
       }),
       [
         { text: t.common.cancel, style: 'cancel' },
@@ -197,7 +193,6 @@ export function WorkerDetailScreen({ navigation, route }) {
             try {
               await apiFetch(`/api/entries/${entry.id}`, {
                 method: 'DELETE',
-                token,
                 language,
               });
               await loadData(cycleData.cycle.cycleStart, { silent: true });
@@ -272,7 +267,6 @@ export function WorkerDetailScreen({ navigation, route }) {
             try {
               await apiFetch(`/api/settlements/${settlementItem.id}`, {
                 method: 'DELETE',
-                token,
                 language,
               });
               await loadData(cycleData.cycle.cycleStart, { silent: true });

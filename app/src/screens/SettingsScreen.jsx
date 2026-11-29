@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useAuth } from '../context/AuthContext';
+import { clearAllLocalData } from '../local/localDb';
 import { useLanguage } from '../context/LanguageContext';
 import { LANGUAGES as LANG_OPTIONS } from '../strings';
 import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
@@ -9,7 +9,6 @@ import { ScreenContainer } from '../components/ScreenContainer';
 import { PrimaryButton } from '../components/PrimaryButton';
 
 export function SettingsScreen({ navigation }) {
-  const { clearAllData } = useAuth();
   const { language, setLanguage, t, fonts } = useLanguage();
   const [clearing, setClearing] = useState(false);
 
@@ -23,7 +22,7 @@ export function SettingsScreen({ navigation }) {
         onPress: async () => {
           setClearing(true);
           try {
-            await clearAllData();
+            await clearAllLocalData();
             navigation.navigate('TodayTab');
           } finally {
             setClearing(false);

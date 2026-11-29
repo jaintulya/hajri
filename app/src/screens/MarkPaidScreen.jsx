@@ -3,7 +3,6 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { MaterialIcons } from '@expo/vector-icons';
 import { apiFetch } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import {
@@ -25,7 +24,6 @@ const METHODS = [
 
 export function MarkPaidScreen({ navigation, route }) {
   const { worker, cycle, summary } = route.params;
-  const { token } = useAuth();
   const { t, fonts, language } = useLanguage();
 
   const [method, setMethod] = useState('cash');
@@ -45,7 +43,6 @@ export function MarkPaidScreen({ navigation, route }) {
     try {
       await apiFetch(`/api/workers/${worker.id}/settlements`, {
         method: 'POST',
-        token,
         language,
         body: {
           cycleStart: cycle.cycleStart,

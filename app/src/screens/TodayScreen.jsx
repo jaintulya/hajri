@@ -13,7 +13,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import {
@@ -24,7 +23,7 @@ import {
   ymdToPickerDate,
 } from '../utils/format';
 import { COLORS, RADIUS, SPACING, TOUCH, TYPE } from '../theme';
-import { InlineBanner, SlowServerBanner } from '../components/ScreenContainer';
+import { InlineBanner } from '../components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '../components/StatusViews';
 import { MoreMarkModal } from '../components/MoreMarkModal';
 import { GiveHolidayModal } from '../components/GiveHolidayModal';
@@ -47,7 +46,6 @@ function computeVisibleCounts(workers) {
 }
 
 export function TodayScreen({ navigation }) {
-  const { token } = useAuth();
   const { t, fonts, language } = useLanguage();
 
   const [selectedDate, setSelectedDate] = useState(() => getTodayKolkataLocal());
@@ -109,7 +107,6 @@ export function TodayScreen({ navigation }) {
       setLoadError('');
       try {
         const res = await apiFetch(`/api/today?date=${encodeURIComponent(dateStr)}`, {
-          token,
           language,
         });
         hasLoadedRef.current = true;
@@ -123,7 +120,7 @@ export function TodayScreen({ navigation }) {
         setRefreshing(false);
       }
     },
-    [token, language, t.common.unexpectedError]
+    [language, t.common.unexpectedError]
   );
 
   useFocusEffect(
@@ -186,12 +183,11 @@ export function TodayScreen({ navigation }) {
       if (nextStatus === null) {
         await apiFetch(
           `/api/attendance?workerId=${encodeURIComponent(worker.id)}&date=${encodeURIComponent(selectedDate)}`,
-          { method: 'DELETE', token, language }
+          { method: 'DELETE', language }
         );
       } else {
         await apiFetch('/api/attendance', {
           method: 'PUT',
-          token,
           language,
           body: { workerId: worker.id, date: selectedDate, status: nextStatus },
         });
@@ -232,7 +228,6 @@ export function TodayScreen({ navigation }) {
     try {
       const res = await apiFetch('/api/attendance/bulk', {
         method: 'POST',
-        token,
         language,
         body: {
           date: selectedDate,
@@ -279,7 +274,6 @@ export function TodayScreen({ navigation }) {
     try {
       const res = await apiFetch('/api/attendance/bulk', {
         method: 'POST',
-        token,
         language,
         body: {
           date: selectedDate,
@@ -329,12 +323,11 @@ export function TodayScreen({ navigation }) {
           if (previousStatus === null) {
             return apiFetch(
               `/api/attendance?workerId=${encodeURIComponent(workerId)}&date=${encodeURIComponent(date)}`,
-              { method: 'DELETE', token, language }
+              { method: 'DELETE', language }
             );
           }
           return apiFetch('/api/attendance', {
             method: 'PUT',
-            token,
             language,
             body: { workerId, date, status: previousStatus },
           });
@@ -400,8 +393,6 @@ export function TodayScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <SlowServerBanner />
-
       <ScrollView
         style={styles.flex}
         contentContainerStyle={[styles.scrollContent, undoState && styles.scrollWithUndo]}

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -13,25 +12,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SPACING, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
-
-export function SlowServerBanner() {
-  const { isSlowConnection } = useAuth();
-  const { t, fonts } = useLanguage();
-
-  if (!isSlowConnection) {
-    return null;
-  }
-
-  return (
-    <View style={styles.slowBanner} accessibilityLiveRegion="polite">
-      <ActivityIndicator size="small" color={COLORS.half} />
-      <Text style={[styles.slowText, { fontFamily: fonts.medium }]}>
-        {t.common.slowServerBanner}
-      </Text>
-    </View>
-  );
-}
 
 export function ScreenContainer({
   children,
@@ -43,7 +23,6 @@ export function ScreenContainer({
 }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={edges}>
-      <SlowServerBanner />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -85,21 +64,6 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     paddingBottom: SPACING.xl,
   },
-  slowBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    backgroundColor: COLORS.halfTint,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-  },
-  slowText: {
-    flex: 1,
-    fontSize: TYPE.label,
-    color: COLORS.half,
-  },
 });
 
 export function InlineBanner({ tone = 'error', message, iconName }) {
@@ -113,12 +77,7 @@ export function InlineBanner({ tone = 'error', message, iconName }) {
   const icon = iconName || (isError ? 'error-outline' : isWarning ? 'warning-amber' : 'info-outline');
 
   return (
-    <View
-      style={[
-        bannerStyles.box,
-        { backgroundColor: bg, borderColor: fg },
-      ]}
-    >
+    <View style={[bannerStyles.box, { backgroundColor: bg, borderColor: fg }]}>
       <MaterialIcons name={icon} size={20} color={fg} />
       <Text style={[bannerStyles.text, { color: fg, fontFamily: fonts.medium }]}>
         {message}

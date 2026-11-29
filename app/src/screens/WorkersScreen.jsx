@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import { formatDateShort, formatRupees, getTodayKolkataLocal } from '../utils/format';
@@ -13,7 +12,6 @@ import { PrimaryButton } from '../components/PrimaryButton';
 import { EmptyState, ErrorState, LoadingState } from '../components/StatusViews';
 
 export function WorkersScreen({ navigation }) {
-  const { token } = useAuth();
   const { t, fonts, language } = useLanguage();
 
   const hasLoadedRef = useRef(false);
@@ -30,7 +28,7 @@ export function WorkersScreen({ navigation }) {
       else if (!silent) setLoading(true);
       setError('');
       try {
-        const res = await apiFetch('/api/workers', { token, language });
+        const res = await apiFetch('/api/workers', { language });
         hasLoadedRef.current = true;
         setWorkers(Array.isArray(res.workers) ? res.workers : []);
       } catch (err) {
@@ -40,7 +38,7 @@ export function WorkersScreen({ navigation }) {
         setRefreshing(false);
       }
     },
-    [token, language, t.common.unexpectedError]
+    [language, t.common.unexpectedError]
   );
 
   useFocusEffect(
