@@ -88,7 +88,7 @@ export async function clearAllLocalData() {
   });
 }
 
-// --- Input validators (matching server/lib/validators.js) ---
+// --- Input validators ---
 
 function validateText(raw, label, maxLength = 80) {
   if (typeof raw !== 'string') return { ok: false, message: `${label} is required.` };
