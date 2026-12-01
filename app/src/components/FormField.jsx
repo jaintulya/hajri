@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, getLineHeight } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 
+/**
+ * 64dp+ tall field with inside top label, matching Hajri design reference (#F4F6FB idle,
+ * white + #102F63 focused border, #8A1F15 error border).
+ */
 export function FormField({
   label,
   value,
@@ -14,49 +17,107 @@ export function FormField({
   secureTextEntry = false,
   error = null,
   helperText = null,
+  prefixText = null,
   rightAction = null,
   autoCapitalize = 'none',
   editable = true,
+  forceFocused = false, // Used only on Buttons sheet preview
 }) {
-  const { fonts, type } = useLanguage();
+  const { fonts, language, type } = useLanguage();
   const [focused, setFocused] = useState(false);
 
-  const borderColor = error
+  const isFocused = forceFocused || focused;
+  const hasError = Boolean(error);
+
+  const borderColor = hasError
     ? COLORS.absent
-    : focused
+    : isFocused
       ? COLORS.primary
-      : COLORS.border;
+      : COLORS.inputBorder;
+  const borderWidth = hasError || isFocused ? 1.5 : 1;
+  const bgColor = !editable
+    ? COLORS.disabledBg
+    : hasError || isFocused
+      ? COLORS.surface
+      : COLORS.inputBg;
+  const labelColor = hasError
+    ? COLORS.absent
+    : isFocused
+      ? COLORS.primary
+      : COLORS.secondaryInk;
+
+  const labelSize = Math.max(13, type.small - 1);
+  const inputSize = Math.min(22, type.body + 2);
+  const errorSize = type.small;
+  const isMaskedPin = Boolean(secureTextEntry && value && value.length > 0);
 
   return (
     <View style={styles.wrapper}>
-      <Text style={[styles.label, { fontSize: type.label, fontFamily: fonts.semiBold }]}>{label}</Text>
       <View
         style={[
-          styles.inputRow,
+          styles.fieldBox,
           {
             borderColor,
-            backgroundColor: editable ? COLORS.surface : COLORS.rowAlt,
+            borderWidth,
+            backgroundColor: bgColor,
           },
         ]}
       >
-        <TextInput
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={COLORS.mutedInk}
-          keyboardType={keyboardType}
-          maxLength={maxLength}
-          secureTextEntry={secureTextEntry}
-          autoCapitalize={autoCapitalize}
-          editable={editable}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          style={[
-            styles.input,
-            keyboardType === 'number-pad' && TABULAR_NUMS,
-            { fontSize: type.body, fontFamily: fonts.regular },
-          ]}
-        />
+        <View style={styles.inputCol}>
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: labelSize,
+              lineHeight: getLineHeight(labelSize, language),
+              fontFamily: fonts.semiBold,
+              color: labelColor,
+            }}
+          >
+            {label}
+          </Text>
+
+          <View style={styles.valueRow}>
+            {prefixText ? (
+              <Text
+                style={{
+                  fontSize: inputSize,
+                  lineHeight: getLineHeight(inputSize, language),
+                  fontFamily: fonts.bold,
+                  color: COLORS.ink,
+                }}
+              >
+                {prefixText}
+              </Text>
+            ) : null}
+
+            <TextInput
+              value={value}
+              onChangeText={onChangeText}
+              placeholder={placeholder}
+              placeholderTextColor={COLORS.placeholderInk}
+              keyboardType={keyboardType}
+              maxLength={maxLength}
+              secureTextEntry={secureTextEntry}
+              autoCapitalize={autoCapitalize}
+              editable={editable}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              accessibilityLabel={label}
+              style={[
+                styles.input,
+                keyboardType === 'number-pad' && TABULAR_NUMS,
+                {
+                  fontSize: inputSize,
+                  lineHeight: getLineHeight(inputSize, language),
+                  fontFamily: fonts.semiBold,
+                  letterSpacing: isMaskedPin ? 6 : 0,
+                  color: COLORS.ink,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
         {rightAction ? (
           <Pressable
             onPress={rightAction.onPress}
@@ -67,19 +128,48 @@ export function FormField({
               { opacity: pressed ? 0.7 : 1 },
             ]}
           >
-            {rightAction.icon ? (
-              <MaterialIcons name={rightAction.icon} size={20} color={COLORS.primary} />
-            ) : null}
-            <Text style={[styles.rightActionText, { fontSize: type.label, fontFamily: fonts.semiBold }]}>
+            <Text
+              style={{
+                fontSize: type.label,
+                lineHeight: getLineHeight(type.label, language),
+                fontFamily: fonts.bold,
+                color: COLORS.primary,
+              }}
+            >
               {rightAction.label}
             </Text>
           </Pressable>
         ) : null}
       </View>
-      {error ? (
-        <Text style={[styles.errorText, { fontSize: type.label, fontFamily: fonts.medium }]}>{error}</Text>
+
+      {hasError ? (
+        <Text
+          style={[
+            styles.feedbackText,
+            {
+              fontSize: errorSize,
+              lineHeight: getLineHeight(errorSize, language),
+              fontFamily: fonts.medium,
+              color: COLORS.absent,
+            },
+          ]}
+        >
+          {error}
+        </Text>
       ) : helperText ? (
-        <Text style={[styles.helperText, { fontSize: type.label, fontFamily: fonts.regular }]}>{helperText}</Text>
+        <Text
+          style={[
+            styles.feedbackText,
+            {
+              fontSize: errorSize,
+              lineHeight: getLineHeight(errorSize, language),
+              fontFamily: fonts.regular,
+              color: COLORS.secondaryInk,
+            },
+          ]}
+        >
+          {helperText}
+        </Text>
       ) : null}
     </View>
   );
@@ -87,47 +177,43 @@ export function FormField({
 
 const styles = StyleSheet.create({
   wrapper: {
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.md - 2,
   },
-  label: {
-    fontSize: TYPE.label,
-    color: COLORS.ink,
-    marginBottom: SPACING.xs,
-  },
-  inputRow: {
+  fieldBox: {
+    minHeight: TOUCH.field,
+    borderRadius: RADII.md,
+    paddingLeft: 18,
+    paddingRight: 12,
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: TOUCH.minTarget + 4,
-    borderWidth: 1.5,
-    borderRadius: RADII.md,
-    paddingHorizontal: SPACING.sm + 4,
+    gap: 8,
+  },
+  inputCol: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  valueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 1,
   },
   input: {
     flex: 1,
-    fontSize: TYPE.body,
-    color: COLORS.ink,
-    paddingVertical: SPACING.sm + 2,
+    minWidth: 0,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
+    margin: 0,
   },
   rightAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
     minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: 12,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  rightActionText: {
-    fontSize: TYPE.label,
-    color: COLORS.primary,
-  },
-  errorText: {
-    marginTop: SPACING.xs,
-    fontSize: TYPE.label,
-    color: COLORS.absent,
-  },
-  helperText: {
-    marginTop: SPACING.xs,
-    fontSize: TYPE.label,
-    color: COLORS.secondaryInk,
+  feedbackText: {
+    marginTop: 4,
+    paddingHorizontal: 2,
   },
 });

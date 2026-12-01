@@ -11,6 +11,7 @@ export function AuthFormLayout({
   subtitle,
   slowConnection = false,
   serverError = '',
+  serverAction = null,
   children,
   switchLabel,
   onSwitchPress,
@@ -86,6 +87,22 @@ export function AuthFormLayout({
         {serverError ? (
           <View style={styles.bannerGap}>
             <InlineBanner tone="error" message={serverError} />
+            {serverAction ? (
+              <Pressable
+                onPress={serverAction.onPress}
+                disabled={submitting}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.errorActionBtn,
+                  { opacity: submitting ? 0.5 : pressed ? 0.8 : 1 },
+                ]}
+              >
+                <Text style={[styles.errorActionText, { fontFamily: fonts.bold, fontSize: type.body - 1 }]}>
+                  {serverAction.label}
+                </Text>
+                <MaterialIcons name="arrow-forward" size={18} color={COLORS.primary} />
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -168,6 +185,22 @@ const styles = StyleSheet.create({
   },
   bannerGap: {
     marginBottom: SPACING.md,
+  },
+  errorActionBtn: {
+    marginTop: SPACING.xs + 2,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryTint,
+    paddingHorizontal: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs + 2,
+  },
+  errorActionText: {
+    color: COLORS.primary,
   },
   recoveryNoteRow: {
     flexDirection: 'row',

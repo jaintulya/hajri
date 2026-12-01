@@ -11,6 +11,7 @@ import { ScreenContainer } from '../components/ScreenContainer';
 import { ErrorState, LoadingState } from '../components/StatusViews';
 import { LoginScreen } from '../screens/LoginScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
+import { ButtonsPreviewScreen } from '../screens/ButtonsPreviewScreen';
 import { TodayScreen } from '../screens/TodayScreen';
 import { WorkersScreen } from '../screens/WorkersScreen';
 import { WorkerFormScreen } from '../screens/WorkerFormScreen';
@@ -89,7 +90,7 @@ export function RootNavigator() {
     );
   }
 
-  if (token && !user && bootError) {
+  if (!user && bootError) {
     return (
       <ScreenContainer>
         <ErrorState
@@ -142,6 +143,7 @@ export function RootNavigator() {
               title: t.markPaid.title,
             }}
           />
+          <AppStack.Screen name="ButtonsPreview" component={ButtonsPreviewScreen} />
         </AppStack.Navigator>
       ) : (
         <AuthStack.Navigator
@@ -152,6 +154,7 @@ export function RootNavigator() {
         >
           <AuthStack.Screen name="Login" component={LoginScreen} />
           <AuthStack.Screen name="Register" component={RegisterScreen} />
+          <AuthStack.Screen name="ButtonsPreview" component={ButtonsPreviewScreen} />
         </AuthStack.Navigator>
       )}
     </NavigationContainer>

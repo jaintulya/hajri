@@ -2,6 +2,13 @@ const { OAuth2Client } = require('google-auth-library');
 const { createHttpError } = require('./validators');
 
 const oAuthClient = new OAuth2Client();
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let firebaseCertsCache = {
+  certs: null,
+  expiresAtMs: 0,
+};
 
 function parseAllowedClientIds(raw = process.env.GOOGLE_CLIENT_ID) {
   if (typeof raw !== 'string') return [];
@@ -11,11 +18,139 @@ function parseAllowedClientIds(raw = process.env.GOOGLE_CLIENT_ID) {
     .filter(Boolean);
 }
 
+function parseAllowedFirebaseProjects(raw = process.env.FIREBASE_PROJECT_ID) {
+  if (typeof raw !== 'string') return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function parseMaxAgeSeconds(cacheControl) {
+  if (typeof cacheControl !== 'string') return 3600;
+  const match = cacheControl.match(/max-age=(\d+)/i);
+  if (!match) return 3600;
+  const secs = Number(match[1]);
+  return Number.isFinite(secs) && secs > 0 ? secs : 3600;
+}
+
+async function fetchFirebaseCerts() {
+  const now = Date.now();
+  if (firebaseCertsCache.certs && now < firebaseCertsCache.expiresAtMs) {
+    return firebaseCertsCache.certs;
+  }
+
+  const res = await fetch(FIREBASE_CERTS_URL);
+  if (!res.ok) {
+    throw createHttpError('Unable to verify Firebase sign-in certificates right now.', 503);
+  }
+  const certs = await res.json();
+  if (!certs || typeof certs !== 'object' || Object.keys(certs).length === 0) {
+    throw createHttpError('Unable to verify Firebase sign-in certificates right now.', 503);
+  }
+
+  const maxAgeSecs = parseMaxAgeSeconds(res.headers.get('cache-control'));
+  firebaseCertsCache = {
+    certs,
+    expiresAtMs: now + maxAgeSecs * 1000,
+  };
+  return certs;
+}
+
 /**
- * Verifies a Google OIDC ID token or OAuth2 access token against configured client IDs.
+ * Verifies a Firebase Auth ID token issued for one of the configured Firebase projects.
  */
-async function verifyGoogleCredentials({ idToken, accessToken }) {
+async function verifyFirebaseIdToken(
+  firebaseIdToken,
+  { allowedProjects = parseAllowedFirebaseProjects(), getCerts = fetchFirebaseCerts } = {}
+) {
+  if (allowedProjects.length === 0) {
+    throw createHttpError('Firebase Authentication is not configured on the server yet.', 503);
+  }
+
+  const cleanToken = typeof firebaseIdToken === 'string' ? firebaseIdToken.trim() : '';
+  if (!cleanToken) {
+    throw createHttpError('Firebase sign-in token is required.', 400);
+  }
+
+  const certs = await getCerts();
+  const issuers = allowedProjects.map((projectId) => `https://securetoken.google.com/${projectId}`);
+
+  let payload;
+  try {
+    const ticket = await oAuthClient.verifySignedJwtWithCertsAsync(
+      cleanToken,
+      certs,
+      allowedProjects,
+      issuers
+    );
+    payload = ticket.getPayload();
+  } catch (err) {
+    if (err && err.status) throw err;
+    throw createHttpError('Invalid or expired Firebase sign-in token.', 401);
+  }
+
+  const nowSecs = Math.floor(Date.now() / 1000);
+  const authTime = Number(payload && payload.auth_time);
+  if (
+    !payload ||
+    typeof payload.sub !== 'string' ||
+    !payload.sub.trim() ||
+    payload.sub.length > 128 ||
+    !Number.isFinite(authTime) ||
+    authTime > nowSecs + 300
+  ) {
+    throw createHttpError('Invalid or expired Firebase sign-in token.', 401);
+  }
+
+  const signInProvider = payload.firebase && payload.firebase.sign_in_provider;
+  if (signInProvider !== 'google.com') {
+    throw createHttpError('Only Google sign-in is supported for Firebase tokens.', 401);
+  }
+
+  if (!payload.email || payload.email_verified !== true) {
+    throw createHttpError('Google account email is not verified.', 401);
+  }
+
+  const googleIdentities =
+    payload.firebase &&
+    payload.firebase.identities &&
+    Array.isArray(payload.firebase.identities['google.com'])
+      ? payload.firebase.identities['google.com']
+      : null;
+  const sub =
+    googleIdentities && googleIdentities[0] ? String(googleIdentities[0]) : String(payload.sub);
+
+  return {
+    sub,
+    email: String(payload.email).trim().toLowerCase(),
+    name:
+      (typeof payload.name === 'string' && payload.name.trim()) ||
+      String(payload.email).split('@')[0],
+  };
+}
+
+/**
+ * Verifies a Firebase ID token, Google OIDC ID token, or OAuth2 access token.
+ */
+async function verifyGoogleCredentials({ idToken, accessToken, firebaseIdToken }) {
   const allowedClientIds = parseAllowedClientIds();
+  const allowedProjects = parseAllowedFirebaseProjects();
+
+  if (typeof firebaseIdToken === 'string' && firebaseIdToken.trim()) {
+    if (allowedProjects.length > 0) {
+      return verifyFirebaseIdToken(firebaseIdToken.trim(), { allowedProjects });
+    }
+    // If Firebase project ID is not configured on the server yet, allow fallback to Google OIDC if also supplied
+    const hasGoogleFallback =
+      allowedClientIds.length > 0 &&
+      ((typeof idToken === 'string' && idToken.trim()) ||
+        (typeof accessToken === 'string' && accessToken.trim()));
+    if (!hasGoogleFallback) {
+      throw createHttpError('Google Sign-In is not configured on the server yet.', 503);
+    }
+  }
+
   if (allowedClientIds.length === 0) {
     throw createHttpError('Google Sign-In is not configured on the server yet.', 503);
   }
@@ -86,5 +221,7 @@ async function verifyGoogleCredentials({ idToken, accessToken }) {
 
 module.exports = {
   parseAllowedClientIds,
+  parseAllowedFirebaseProjects,
+  verifyFirebaseIdToken,
   verifyGoogleCredentials,
 };

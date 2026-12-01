@@ -1,8 +1,9 @@
 const { isValidYMD } = require('./dates');
 
-function createHttpError(message, status = 400) {
+function createHttpError(message, status = 400, code = null) {
   const err = new Error(message);
   err.status = status;
+  if (code) err.code = code;
   return err;
 }
 
@@ -39,9 +40,32 @@ function validateMobile(raw, { required = true } = {}) {
   return { ok: true, value: raw.trim() };
 }
 
-function validatePin(raw) {
+function validateUsername(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ok: false, message: 'Username is required.' };
+  }
+  const value = raw.trim();
+  if (value.length > 50) {
+    return { ok: false, message: 'Username must be at most 50 characters.' };
+  }
+  if (
+    /\s/.test(value) ||
+    !/[A-Z]/.test(value) ||
+    !/\d/.test(value) ||
+    !/[^A-Za-z0-9\s]/.test(value)
+  ) {
+    return {
+      ok: false,
+      message:
+        'Username must contain at least 1 capital letter, 1 number, and 1 special character (no spaces).',
+    };
+  }
+  return { ok: true, value };
+}
+
+function validatePin(raw, label = 'PIN') {
   if (typeof raw !== 'string' || !/^\d{6}$/.test(raw.trim())) {
-    return { ok: false, message: 'PIN must be exactly 6 digits.' };
+    return { ok: false, message: `${label} must be exactly 6 digits.` };
   }
   return { ok: true, value: raw.trim() };
 }
@@ -140,6 +164,7 @@ module.exports = {
   createHttpError,
   asyncHandler,
   validateText,
+  validateUsername,
   validateMobile,
   validatePin,
   validateCategory,

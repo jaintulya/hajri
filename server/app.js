@@ -51,7 +51,11 @@ function createApp({ loginLimit = 15, verifyGoogleToken } = {}) {
       (status < 500 || status === 503) && err && err.message
         ? err.message
         : 'Something went wrong on the server. Please try again.';
-    return res.status(status).json({ message });
+    const payload = { message };
+    if (status < 500 && err && typeof err.code === 'string' && err.code) {
+      payload.code = err.code;
+    }
+    return res.status(status).json(payload);
   });
 
   return app;

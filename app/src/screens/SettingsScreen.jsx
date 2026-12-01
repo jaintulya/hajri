@@ -1,22 +1,25 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { LANGUAGES as LANG_OPTIONS } from '../strings';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { ChangePinModal } from '../components/ChangePinModal';
 import { InlineBanner, SegmentedTabs } from '../components/LedgerUI';
 
-export function SettingsScreen() {
+export function SettingsScreen({ navigation }) {
   const { language, setLanguage, textSize, setTextSize, t, fonts, type } = useLanguage();
   const { user, logout } = useAuth();
   const { showConfirm } = useConfirm();
 
   const [loggingOut, setLoggingOut] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+  const [changePinVisible, setChangePinVisible] = useState(false);
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -30,7 +33,8 @@ export function SettingsScreen() {
     }
   }
 
-  const isGoogleOnly = Boolean(user && user.email && !user.mobile);
+  const isGoogleOnly = Boolean(user && user.email && !user.username);
+  const canChangePin = Boolean(user && user.username && (user.canChangePin ?? user.authProvider !== 'google'));
 
   function confirmLogout() {
     if (loggingOut) return;
@@ -48,11 +52,11 @@ export function SettingsScreen() {
     });
   }
 
-  const contactLabel = isGoogleOnly ? t.auth.emailLabel : t.auth.mobileLabel;
+  const contactLabel = isGoogleOnly ? t.auth.emailLabel : t.auth.usernameLabel;
   const contactDisplay = isGoogleOnly
     ? user.email
-    : user && user.mobile
-      ? `+91 ${user.mobile}`
+    : user && user.username
+      ? user.username
       : '—';
   const nameDisplay = user && user.name ? user.name : '—';
 
@@ -65,6 +69,12 @@ export function SettingsScreen() {
       {actionError ? (
         <View style={styles.bannerWrap}>
           <InlineBanner tone="error" message={actionError} />
+        </View>
+      ) : null}
+
+      {actionSuccess ? (
+        <View style={styles.bannerWrap}>
+          <InlineBanner tone="success" message={actionSuccess} />
         </View>
       ) : null}
 
@@ -89,7 +99,7 @@ export function SettingsScreen() {
         <View style={[styles.infoRow, styles.rowDivider]}>
           <View style={[styles.iconTile, { backgroundColor: COLORS.presentTint }]}>
             <MaterialIcons
-              name={isGoogleOnly ? 'mail-outline' : 'phone-android'}
+              name={isGoogleOnly ? 'mail-outline' : 'alternate-email'}
               size={20}
               color={COLORS.present}
             />
@@ -98,12 +108,46 @@ export function SettingsScreen() {
             <Text style={[styles.rowKey, { fontFamily: fonts.regular, fontSize: type.caption }]}>
               {contactLabel}
             </Text>
-            <Text style={[styles.rowVal, !isGoogleOnly && TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
+            <Text style={[styles.rowVal, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
               {contactDisplay}
             </Text>
           </View>
         </View>
+
+        {canChangePin ? (
+          <Pressable
+            onPress={() => {
+              setActionSuccess('');
+              setChangePinVisible(true);
+            }}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.infoRow,
+              styles.rowDivider,
+              { opacity: pressed ? 0.75 : 1 },
+            ]}
+          >
+            <View style={[styles.iconTile, { backgroundColor: COLORS.halfTint }]}>
+              <MaterialIcons name="lock-reset" size={20} color={COLORS.half} />
+            </View>
+            <View style={styles.rowTextWrap}>
+              <Text style={[styles.rowVal, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
+                {t.settings.changePinButton}
+              </Text>
+            </View>
+            <MaterialIcons name="chevron-right" size={22} color={COLORS.secondaryInk} />
+          </Pressable>
+        ) : null}
       </View>
+
+      <ChangePinModal
+        visible={changePinVisible}
+        onClose={() => setChangePinVisible(false)}
+        onSuccess={() => {
+          setChangePinVisible(false);
+          setActionSuccess(t.settings.changePinSuccess);
+        }}
+      />
 
       <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.settings.languageSection}
@@ -182,6 +226,15 @@ export function SettingsScreen() {
           {t.settings.versionLabel}
         </Text>
       </View>
+
+      <PrimaryButton
+        label={t.preview.openButton}
+        onPress={() => navigation.navigate('ButtonsPreview')}
+        variant="outlined"
+        size="sm"
+        icon="palette"
+        style={{ marginBottom: 12 }}
+      />
 
       <PrimaryButton
         label={t.settings.logoutButton}

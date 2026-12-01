@@ -184,7 +184,13 @@ export function previewCycleDetails(cycleStartDay, refYmd, language = 'en') {
   return { label, cycleDays, cycleStart, cycleEnd };
 }
 
-export function previewCycleLabel(cycleStartDay, refYmd, language = 'en') {
-  const details = previewCycleDetails(cycleStartDay, refYmd, language);
-  return details ? details.label : '';
+export function isValidUsername(raw) {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 50 || /\s/.test(trimmed)) return false;
+  return /[A-Z]/.test(trimmed) && /\d/.test(trimmed) && /[^A-Za-z0-9\s]/.test(trimmed);
+}
+
+export function isValidPin(raw) {
+  return typeof raw === 'string' && /^\d{6}$/.test(raw.trim());
 }

@@ -18,6 +18,7 @@
     },
     "android": {
       "package": "com.jaintulya.hajri",
+      "googleServicesFile": "./google-services.json",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#F7F4ED",
@@ -30,10 +31,11 @@
       "expo-font",
       "expo-secure-store",
       "@react-native-community/datetimepicker",
+      "./plugins/withAndroidFirebase",
       [
         "@react-native-google-signin/google-signin",
         {
-          "iosUrlScheme": "com.googleusercontent.apps.203756509045-ov4c50ft3rai8d6t9t19ap9vejp6enfu"
+          "iosUrlScheme": "com.googleusercontent.apps.715595139721-n0o3sv1ns5k1324ojvnh77vj245b892d"
         }
       ]
     ],

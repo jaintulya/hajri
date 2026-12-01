@@ -7,7 +7,12 @@ import {
   setUnauthorizedHandler,
 } from '../api/client';
 import { useLanguage } from './LanguageContext';
-import { signOutNativeGoogle } from '../utils/nativeGoogleSignOut';
+import {
+  getFreshFirebaseIdToken,
+  signOutNativeFirebaseGoogle,
+  subscribeFirebaseAuthState,
+  waitForRestoredFirebaseUser,
+} from '../utils/firebaseAuth';
 
 const TOKEN_STORAGE_KEY = 'hajri_auth_token_v1';
 
@@ -50,6 +55,8 @@ export function AuthProvider({ children }) {
   const { language } = useLanguage();
   const languageRef = useRef(language);
   languageRef.current = language;
+  const firebaseAuthInFlightRef = useRef(false);
+  const sawFirebaseUserRef = useRef(false);
 
   const [token, setToken] = useState(null);
   const [user, setUser] = useState(null);
@@ -70,6 +77,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async () => {
+    firebaseAuthInFlightRef.current = false;
+    sawFirebaseUserRef.current = false;
     setApiAuthToken(null);
     setToken(null);
     setUser(null);
@@ -80,7 +89,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Ignore storage delete error
     }
-    await signOutNativeGoogle();
+    await signOutNativeFirebaseGoogle();
   }, []);
 
   useEffect(() => {
@@ -96,29 +105,53 @@ export function AuthProvider({ children }) {
     setBootSlow(false);
 
     try {
-      const savedToken = await loadStoredToken();
-      if (!savedToken) {
-        setApiAuthToken(null);
-        setToken(null);
-        setUser(null);
-        return;
+      let savedToken = await loadStoredToken();
+      if (savedToken) {
+        setApiAuthToken(savedToken);
+        setToken(savedToken);
+        try {
+          const res = await apiFetch('/api/auth/me', {
+            language: languageRef.current,
+            token: savedToken,
+            onSlowChange: setBootSlow,
+            skipAuthReset: true,
+          });
+
+          if (res && res.user) {
+            setUser(res.user);
+            return;
+          }
+          savedToken = null;
+        } catch (err) {
+          if (err && err.status === 401) {
+            savedToken = null;
+          } else {
+            throw err;
+          }
+        }
       }
 
-      setApiAuthToken(savedToken);
-      setToken(savedToken);
-
-      const res = await apiFetch('/api/auth/me', {
-        language: languageRef.current,
-        token: savedToken,
-        onSlowChange: setBootSlow,
-        skipAuthReset: true,
-      });
-
-      if (res && res.user) {
-        setUser(res.user);
-      } else {
-        await logout();
+      // If no valid backend JWT exists yet (or it expired), restore persisted Firebase Google Auth session
+      const firebaseUser = await waitForRestoredFirebaseUser();
+      if (firebaseUser) {
+        sawFirebaseUserRef.current = true;
+        const firebaseIdToken = await getFreshFirebaseIdToken(firebaseUser);
+        if (firebaseIdToken) {
+          const res = await apiFetch('/api/auth/google', {
+            method: 'POST',
+            body: { firebaseIdToken },
+            language: languageRef.current,
+            onSlowChange: setBootSlow,
+            skipAuthReset: true,
+          });
+          if (res && res.token && res.user) {
+            await persistSession(res.token, res.user);
+            return;
+          }
+        }
       }
+
+      await logout();
     } catch (err) {
       if (err && err.status === 401) {
         await logout();
@@ -129,17 +162,29 @@ export function AuthProvider({ children }) {
       setBootstrapping(false);
       setBootSlow(false);
     }
-  }, [logout]);
+  }, [logout, persistSession]);
 
   useEffect(() => {
     bootstrap();
   }, [bootstrap]);
 
+  useEffect(() => {
+    return subscribeFirebaseAuthState((fbUser) => {
+      if (fbUser) {
+        sawFirebaseUserRef.current = true;
+        return;
+      }
+      if (sawFirebaseUserRef.current && !firebaseAuthInFlightRef.current) {
+        logout();
+      }
+    });
+  }, [logout]);
+
   const login = useCallback(
-    async ({ mobile, pin, onSlowChange }) => {
+    async ({ username, pin, onSlowChange }) => {
       const res = await apiFetch('/api/auth/login', {
         method: 'POST',
-        body: { mobile, pin },
+        body: { username, pin },
         language: languageRef.current,
         onSlowChange,
         skipAuthReset: true,
@@ -151,10 +196,10 @@ export function AuthProvider({ children }) {
   );
 
   const register = useCallback(
-    async ({ name, mobile, pin, onSlowChange }) => {
+    async ({ name, username, pin, confirmPin, onSlowChange }) => {
       const res = await apiFetch('/api/auth/register', {
         method: 'POST',
-        body: { name, mobile, pin },
+        body: { name, username, pin, confirmPin },
         language: languageRef.current,
         onSlowChange,
         skipAuthReset: true,
@@ -165,17 +210,42 @@ export function AuthProvider({ children }) {
     [persistSession]
   );
 
-  const loginWithGoogle = useCallback(
-    async ({ idToken, accessToken, onSlowChange }) => {
-      const res = await apiFetch('/api/auth/google', {
+  const changePin = useCallback(
+    async ({ currentPin, newPin, confirmNewPin, onSlowChange }) => {
+      const res = await apiFetch('/api/auth/change-pin', {
         method: 'POST',
-        body: { idToken, accessToken },
+        body: { currentPin, newPin, confirmNewPin },
         language: languageRef.current,
         onSlowChange,
         skipAuthReset: true,
       });
-      await persistSession(res.token, res.user);
-      return res.user;
+      if (res && res.user) {
+        setUser(res.user);
+      }
+      return res;
+    },
+    []
+  );
+
+  const loginWithGoogle = useCallback(
+    async ({ idToken, accessToken, firebaseIdToken, onSlowChange }) => {
+      firebaseAuthInFlightRef.current = true;
+      try {
+        const res = await apiFetch('/api/auth/google', {
+          method: 'POST',
+          body: { idToken, accessToken, firebaseIdToken },
+          language: languageRef.current,
+          onSlowChange,
+          skipAuthReset: true,
+        });
+        if (firebaseIdToken) {
+          sawFirebaseUserRef.current = true;
+        }
+        await persistSession(res.token, res.user);
+        return res.user;
+      } finally {
+        firebaseAuthInFlightRef.current = false;
+      }
     },
     [persistSession]
   );
@@ -189,11 +259,12 @@ export function AuthProvider({ children }) {
       bootError,
       login,
       register,
+      changePin,
       loginWithGoogle,
       logout,
       retrySession: bootstrap,
     }),
-    [token, user, bootstrapping, bootSlow, bootError, login, register, loginWithGoogle, logout, bootstrap]
+    [token, user, bootstrapping, bootSlow, bootError, login, register, changePin, loginWithGoogle, logout, bootstrap]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

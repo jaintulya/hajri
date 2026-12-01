@@ -46,7 +46,7 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
 
     const reg = await apiJson(baseUrl, '/api/auth/register', {
       method: 'POST',
-      body: { name: 'Owner One', mobile: '9333333333', pin: '123456' },
+      body: { name: 'Owner One', username: 'Owner@1', pin: '123456', confirmPin: '123456' },
     });
     const token = reg.data.token;
 
@@ -194,7 +194,7 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
 
     const reg = await apiJson(baseUrl, '/api/auth/register', {
       method: 'POST',
-      body: { name: 'Payroll Owner', mobile: '9444444444', pin: '123456' },
+      body: { name: 'Payroll Owner', username: 'Payroll@2', pin: '123456', confirmPin: '123456' },
     });
     const token = reg.data.token;
 
@@ -398,11 +398,11 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
 
     const ownerA = await apiJson(baseUrl, '/api/auth/register', {
       method: 'POST',
-      body: { name: 'Alpha', mobile: '9555555555', pin: '123456' },
+      body: { name: 'Alpha', username: 'Alpha@1', pin: '123456', confirmPin: '123456' },
     });
     const ownerB = await apiJson(baseUrl, '/api/auth/register', {
       method: 'POST',
-      body: { name: 'Beta', mobile: '9666666666', pin: '654321' },
+      body: { name: 'Beta', username: 'Beta@2', pin: '654321', confirmPin: '654321' },
     });
     const tokenA = ownerA.data.token;
     const tokenB = ownerB.data.token;

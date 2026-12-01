@@ -3,17 +3,26 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import {
-  Mukta_400Regular,
-  Mukta_500Medium,
-  Mukta_600SemiBold,
-  Mukta_700Bold,
-} from '@expo-google-fonts/mukta';
+  AnekLatin_400Regular,
+  AnekLatin_500Medium,
+  AnekLatin_600SemiBold,
+  AnekLatin_700Bold,
+  AnekLatin_800ExtraBold,
+} from '@expo-google-fonts/anek-latin';
 import {
-  MuktaVaani_400Regular,
-  MuktaVaani_500Medium,
-  MuktaVaani_600SemiBold,
-  MuktaVaani_700Bold,
-} from '@expo-google-fonts/mukta-vaani';
+  AnekDevanagari_400Regular,
+  AnekDevanagari_500Medium,
+  AnekDevanagari_600SemiBold,
+  AnekDevanagari_700Bold,
+  AnekDevanagari_800ExtraBold,
+} from '@expo-google-fonts/anek-devanagari';
+import {
+  AnekGujarati_400Regular,
+  AnekGujarati_500Medium,
+  AnekGujarati_600SemiBold,
+  AnekGujarati_700Bold,
+  AnekGujarati_800ExtraBold,
+} from '@expo-google-fonts/anek-gujarati';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { COLORS } from './src/theme';
 import { LanguageProvider } from './src/context/LanguageContext';
@@ -23,20 +32,27 @@ import { RootNavigator } from './src/navigation/RootNavigator';
 
 export default function App() {
   const [fontsLoaded] = useFonts({
-    Mukta_400Regular,
-    Mukta_500Medium,
-    Mukta_600SemiBold,
-    Mukta_700Bold,
-    MuktaVaani_400Regular,
-    MuktaVaani_500Medium,
-    MuktaVaani_600SemiBold,
-    MuktaVaani_700Bold,
+    AnekLatin_400Regular,
+    AnekLatin_500Medium,
+    AnekLatin_600SemiBold,
+    AnekLatin_700Bold,
+    AnekLatin_800ExtraBold,
+    AnekDevanagari_400Regular,
+    AnekDevanagari_500Medium,
+    AnekDevanagari_600SemiBold,
+    AnekDevanagari_700Bold,
+    AnekDevanagari_800ExtraBold,
+    AnekGujarati_400Regular,
+    AnekGujarati_500Medium,
+    AnekGujarati_600SemiBold,
+    AnekGujarati_700Bold,
+    AnekGujarati_800ExtraBold,
   });
 
   if (!fontsLoaded) {
     return (
       <View style={styles.splash}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ActivityIndicator size="large" color={COLORS.marigold} />
       </View>
     );
   }
@@ -46,7 +62,7 @@ export default function App() {
       <LanguageProvider>
         <ConfirmProvider>
           <AuthProvider>
-            <StatusBar style="dark" backgroundColor={COLORS.background} />
+            <StatusBar style="light" backgroundColor={COLORS.primary} />
             <RootNavigator />
           </AuthProvider>
         </ConfirmProvider>
@@ -58,7 +74,7 @@ export default function App() {
 const styles = StyleSheet.create({
   splash: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },

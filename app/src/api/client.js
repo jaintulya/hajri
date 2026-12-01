@@ -7,10 +7,11 @@ let authToken = null;
 let unauthorizedHandler = null;
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, isNetworkError = false, isTimeout = false } = {}) {
+  constructor(message, { status = 0, code = null, isNetworkError = false, isTimeout = false } = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
     this.isNetworkError = isNetworkError;
     this.isTimeout = isTimeout;
   }
@@ -101,7 +102,8 @@ export async function apiFetch(
         data && typeof data.message === 'string' && data.message.trim()
           ? data.message
           : t.unexpectedError;
-      throw new ApiError(message, { status: res.status });
+      const code = data && typeof data.code === 'string' ? data.code : null;
+      throw new ApiError(message, { status: res.status, code });
     }
 
     return data || {};

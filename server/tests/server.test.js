@@ -57,8 +57,12 @@ test('Mongoose schemas enforce field validators and unique compound indexes', ()
   const ownerId = new mongoose.Types.ObjectId();
   const workerId = new mongoose.Types.ObjectId();
 
-  const validUser = new User({ name: 'Owner', mobile: '9876543210', pinHash: 'hash' });
+  const validUser = new User({ name: 'Owner', username: 'Owner@1', pinHash: 'hash' });
   assert.equal(validUser.validateSync(), undefined);
+  assert.equal(validUser.usernameLower, 'owner@1');
+
+  const validShortUser = new User({ name: 'Short Owner', username: 'A1@', pinHash: 'hash' });
+  assert.equal(validShortUser.validateSync(), undefined);
 
   const validGoogleUser = new User({
     name: 'Google Owner',
@@ -70,8 +74,8 @@ test('Mongoose schemas enforce field validators and unique compound indexes', ()
   const emptyAuthUser = new User({ name: 'Broken User' });
   assert.ok(emptyAuthUser.validateSync().errors.name);
 
-  const badUser = new User({ name: 'Owner', mobile: '12345', pinHash: 'hash' });
-  assert.ok(badUser.validateSync().errors.mobile);
+  const badUser = new User({ name: 'Owner', username: 'no-cap-1@', pinHash: 'hash' });
+  assert.ok(badUser.validateSync().errors.username);
 
   const validWorker = new Worker({
     ownerId,

@@ -1,35 +1,49 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { isValidPin, isValidUsername } from '../utils/format';
 import { AuthFormLayout } from '../components/AuthFormLayout';
 import { FormField } from '../components/FormField';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { PrimaryButton } from '../components/PrimaryButton';
 
-export function LoginScreen({ navigation }) {
+export function LoginScreen({ navigation, route }) {
   const { login } = useAuth();
   const { t } = useLanguage();
 
-  const [mobile, setMobile] = useState('');
+  const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState('');
+  const [serverAction, setServerAction] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [slow, setSlow] = useState(false);
 
   const isBusy = submitting || googleBusy;
+  const prefillUsername = route && route.params && route.params.prefillUsername;
+
+  useEffect(() => {
+    if (typeof prefillUsername === 'string' && prefillUsername.trim()) {
+      setUsername(prefillUsername.trim());
+      setFieldErrors((e) => ({ ...e, username: null }));
+      setServerError('');
+      setServerAction(null);
+    }
+  }, [prefillUsername]);
 
   async function handleLogin() {
     if (isBusy) return;
     setServerError('');
+    setServerAction(null);
 
+    const cleanUsername = username.trim();
     const errors = {};
-    if (!/^\d{10}$/.test(mobile)) {
-      errors.mobile = t.auth.errors.mobileInvalid;
+    if (!isValidUsername(cleanUsername)) {
+      errors.username = t.auth.errors.usernameInvalid;
     }
-    if (!/^\d{6}$/.test(pin)) {
+    if (!isValidPin(pin)) {
       errors.pin = t.auth.errors.pinInvalid;
     }
     setFieldErrors(errors);
@@ -38,9 +52,15 @@ export function LoginScreen({ navigation }) {
     setSubmitting(true);
     setSlow(false);
     try {
-      await login({ mobile, pin, onSlowChange: setSlow });
+      await login({ username: cleanUsername, pin, onSlowChange: setSlow });
     } catch (err) {
       setServerError(err && err.message ? err.message : t.common.unexpectedError);
+      if (err && (err.code === 'USER_NOT_FOUND' || err.status === 404)) {
+        setServerAction({
+          label: t.auth.userNotFoundAction,
+          onPress: () => navigation.navigate('Register', { prefillUsername: cleanUsername }),
+        });
+      }
     } finally {
       setSubmitting(false);
       setSlow(false);
@@ -53,22 +73,23 @@ export function LoginScreen({ navigation }) {
       subtitle={t.auth.loginSubtitle}
       slowConnection={slow}
       serverError={serverError}
+      serverAction={serverAction}
       switchLabel={t.auth.goToRegister}
-      onSwitchPress={() => navigation.navigate('Register')}
+      onSwitchPress={() => navigation.navigate('Register', { prefillUsername: username.trim() })}
       submitting={isBusy}
     >
       <FormField
-        label={t.auth.mobileLabel}
-        value={mobile}
+        label={t.auth.usernameLabel}
+        value={username}
         onChangeText={(txt) => {
-          setMobile(txt.replace(/\D/g, '').slice(0, 10));
-          if (fieldErrors.mobile) setFieldErrors((e) => ({ ...e, mobile: null }));
+          setUsername(txt.replace(/\s/g, '').slice(0, 50));
+          if (fieldErrors.username) setFieldErrors((e) => ({ ...e, username: null }));
+          if (serverAction) setServerAction(null);
         }}
-        placeholder={t.auth.mobilePlaceholder}
-        keyboardType="number-pad"
-        maxLength={10}
+        placeholder={t.auth.usernamePlaceholder}
+        maxLength={50}
         editable={!isBusy}
-        error={fieldErrors.mobile}
+        error={fieldErrors.username}
       />
 
       <FormField
@@ -102,8 +123,20 @@ export function LoginScreen({ navigation }) {
       <GoogleSignInButton
         disabled={submitting}
         onBusyChange={setGoogleBusy}
-        onError={setServerError}
+        onError={(msg) => {
+          setServerAction(null);
+          setServerError(msg);
+        }}
         onSlowChange={setSlow}
+      />
+
+      <PrimaryButton
+        label={t.preview.openButton}
+        variant="outlined"
+        size="sm"
+        icon="palette"
+        onPress={() => navigation.navigate('ButtonsPreview')}
+        style={{ marginTop: 12 }}
       />
     </AuthFormLayout>
   );

@@ -8,7 +8,7 @@ const { verifyGoogleCredentials } = require('../lib/googleAuth');
 const {
   asyncHandler,
   createHttpError,
-  validateMobile,
+  validateUsername,
   validatePin,
   validateText,
 } = require('../lib/validators');
@@ -31,18 +31,32 @@ function createAuthRouter({ loginLimit = 15, verifyGoogleToken = verifyGoogleCre
   router.post(
     '/register',
     asyncHandler(async (req, res) => {
-      const nameCheck = validateText(req.body && req.body.name, 'Name', 80);
+      const body = req.body || {};
+      const nameCheck = validateText(body.name, 'Name', 80);
       if (!nameCheck.ok) throw createHttpError(nameCheck.message, 400);
 
-      const mobileCheck = validateMobile(req.body && req.body.mobile, { required: true });
-      if (!mobileCheck.ok) throw createHttpError(mobileCheck.message, 400);
+      const usernameCheck = validateUsername(body.username);
+      if (!usernameCheck.ok) throw createHttpError(usernameCheck.message, 400);
 
-      const pinCheck = validatePin(req.body && req.body.pin);
+      const pinCheck = validatePin(body.pin);
       if (!pinCheck.ok) throw createHttpError(pinCheck.message, 400);
 
-      const existing = await User.exists({ mobile: mobileCheck.value });
+      if (body.confirmPin !== undefined) {
+        const confirmCheck = validatePin(body.confirmPin, 'Confirm PIN');
+        if (!confirmCheck.ok) throw createHttpError(confirmCheck.message, 400);
+        if (confirmCheck.value !== pinCheck.value) {
+          throw createHttpError('PIN and Confirm PIN do not match.', 400, 'PIN_MISMATCH');
+        }
+      }
+
+      const usernameLower = usernameCheck.value.toLowerCase();
+      const existing = await User.exists({ usernameLower });
       if (existing) {
-        throw createHttpError('An account with this mobile number already exists.', 409);
+        throw createHttpError(
+          'This username is already registered. Please log in instead.',
+          409,
+          'USERNAME_EXISTS'
+        );
       }
 
       const pinHash = await bcrypt.hash(pinCheck.value, BCRYPT_ROUNDS);
@@ -50,12 +64,17 @@ function createAuthRouter({ loginLimit = 15, verifyGoogleToken = verifyGoogleCre
       try {
         user = await User.create({
           name: nameCheck.value,
-          mobile: mobileCheck.value,
+          username: usernameCheck.value,
+          usernameLower,
           pinHash,
         });
       } catch (err) {
         if (err && err.code === 11000) {
-          throw createHttpError('An account with this mobile number already exists.', 409);
+          throw createHttpError(
+            'This username is already registered. Please log in instead.',
+            409,
+            'USERNAME_EXISTS'
+          );
         }
         throw err;
       }
@@ -72,23 +91,34 @@ function createAuthRouter({ loginLimit = 15, verifyGoogleToken = verifyGoogleCre
     '/login',
     loginLimiter,
     asyncHandler(async (req, res) => {
-      const mobileCheck = validateMobile(req.body && req.body.mobile, { required: true });
-      if (!mobileCheck.ok) throw createHttpError(mobileCheck.message, 400);
+      const body = req.body || {};
+      const usernameCheck = validateUsername(body.username);
+      if (!usernameCheck.ok) throw createHttpError(usernameCheck.message, 400);
 
-      const pinCheck = validatePin(req.body && req.body.pin);
+      const pinCheck = validatePin(body.pin);
       if (!pinCheck.ok) throw createHttpError(pinCheck.message, 400);
 
-      const user = await User.findOne({ mobile: mobileCheck.value });
+      const user = await User.findOne({ usernameLower: usernameCheck.value.toLowerCase() }).select(
+        '+pinHash'
+      );
       if (!user) {
-        throw createHttpError('Incorrect mobile number or PIN.', 401);
+        throw createHttpError(
+          'No account found for this username. Please register first.',
+          404,
+          'USER_NOT_FOUND'
+        );
       }
       if (!user.pinHash) {
-        throw createHttpError('This mobile is linked to Google Sign-In. Continue with Google instead.', 401);
+        throw createHttpError(
+          'This account uses Google Sign-In. Continue with Google instead.',
+          401,
+          'GOOGLE_ACCOUNT_ONLY'
+        );
       }
 
       const matches = await bcrypt.compare(pinCheck.value, user.pinHash);
       if (!matches) {
-        throw createHttpError('Incorrect mobile number or PIN.', 401);
+        throw createHttpError('Incorrect 6-digit PIN.', 401, 'WRONG_PIN');
       }
 
       const token = signAuthToken(user);
@@ -100,10 +130,67 @@ function createAuthRouter({ loginLimit = 15, verifyGoogleToken = verifyGoogleCre
   );
 
   router.post(
+    '/change-pin',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const user = await User.findById(req.userId).select('+pinHash');
+      if (!user) {
+        throw createHttpError('Please log in again.', 401);
+      }
+      if (!user.username || !user.pinHash) {
+        throw createHttpError(
+          'Change PIN is only available for accounts signed in with a username and PIN.',
+          400,
+          'CHANGE_PIN_UNAVAILABLE'
+        );
+      }
+
+      const body = req.body || {};
+      const currentCheck = validatePin(body.currentPin, 'Current PIN');
+      if (!currentCheck.ok) throw createHttpError(currentCheck.message, 400);
+
+      const newCheck = validatePin(body.newPin, 'New PIN');
+      if (!newCheck.ok) throw createHttpError(newCheck.message, 400);
+
+      const confirmCheck = validatePin(body.confirmNewPin, 'Confirm new PIN');
+      if (!confirmCheck.ok) throw createHttpError(confirmCheck.message, 400);
+
+      if (newCheck.value !== confirmCheck.value) {
+        throw createHttpError('New PIN and confirm PIN do not match.', 400, 'PIN_MISMATCH');
+      }
+
+      const currentMatches = await bcrypt.compare(currentCheck.value, user.pinHash);
+      if (!currentMatches) {
+        throw createHttpError('Current 6-digit PIN is incorrect.', 401, 'WRONG_CURRENT_PIN');
+      }
+
+      if (currentCheck.value === newCheck.value) {
+        throw createHttpError(
+          'New 6-digit PIN must be different from your current PIN.',
+          400,
+          'PIN_UNCHANGED'
+        );
+      }
+
+      user.pinHash = await bcrypt.hash(newCheck.value, BCRYPT_ROUNDS);
+      await user.save();
+
+      return res.json({
+        message: '6-digit PIN updated successfully.',
+        user: serializeUser(user),
+      });
+    })
+  );
+
+  router.post(
     '/google',
     loginLimiter,
     asyncHandler(async (req, res) => {
       const rawBody = req.body || {};
+      const firebaseIdToken =
+        typeof rawBody.firebaseIdToken === 'string' && rawBody.firebaseIdToken.trim()
+          ? rawBody.firebaseIdToken.trim()
+          : null;
       const idToken =
         typeof rawBody.idToken === 'string' && rawBody.idToken.trim()
           ? rawBody.idToken.trim()
@@ -115,7 +202,7 @@ function createAuthRouter({ loginLimit = 15, verifyGoogleToken = verifyGoogleCre
           ? rawBody.accessToken.trim()
           : null;
 
-      const googleUser = await verifyGoogleToken({ idToken, accessToken });
+      const googleUser = await verifyGoogleToken({ idToken, accessToken, firebaseIdToken });
       const cleanName = String(googleUser.name || googleUser.email.split('@')[0] || 'Owner')
         .trim()
         .slice(0, 80);

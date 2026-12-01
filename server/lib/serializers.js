@@ -2,13 +2,14 @@ const { getOldestUnpaidCycle, getEmployedRange } = require('./salary');
 
 function serializeUser(doc) {
   const hasGoogle = Boolean(doc.googleId);
-  const hasPin = Boolean(doc.mobile && doc.pinHash);
+  const hasUsername = Boolean(doc.username);
   return {
     id: String(doc._id),
     name: doc.name,
-    mobile: doc.mobile || null,
+    username: doc.username || null,
     email: doc.email || null,
-    authProvider: hasGoogle && hasPin ? 'both' : hasGoogle ? 'google' : 'pin',
+    authProvider: hasGoogle && hasUsername ? 'both' : hasGoogle ? 'google' : 'username',
+    canChangePin: hasUsername,
     createdAt: doc.createdAt,
   };
 }

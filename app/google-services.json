@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "715595139721",
+    "project_id": "hajri-3c1f5",
+    "storage_bucket": "hajri-3c1f5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:715595139721:android:855b349e029540e96f9458",
+        "android_client_info": {
+          "package_name": "com.jaintulya.hajri"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "715595139721-e8hujr5cp5qu9r7lqj8j88k8losp3868.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.jaintulya.hajri",
+            "certificate_hash": "37938300de1235610f1481a7f5932a73a8f1e433"
+          }
+        },
+        {
+          "client_id": "715595139721-n0o3sv1ns5k1324ojvnh77vj245b892d.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCFtiifbM-R1f5_2rxvWiuRqB81XolHIlA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "715595139721-n0o3sv1ns5k1324ojvnh77vj245b892d.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
