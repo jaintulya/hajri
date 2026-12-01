@@ -4,8 +4,13 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, TYPE } from '../theme';
+import { COLORS } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import { ScreenContainer } from '../components/ScreenContainer';
+import { ErrorState, LoadingState } from '../components/StatusViews';
+import { LoginScreen } from '../screens/LoginScreen';
+import { RegisterScreen } from '../screens/RegisterScreen';
 import { TodayScreen } from '../screens/TodayScreen';
 import { WorkersScreen } from '../screens/WorkersScreen';
 import { WorkerFormScreen } from '../screens/WorkerFormScreen';
@@ -13,6 +18,7 @@ import { WorkerDetailScreen } from '../screens/WorkerDetailScreen';
 import { MarkPaidScreen } from '../screens/MarkPaidScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 
+const AuthStack = createNativeStackNavigator();
 const AppStack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
@@ -30,18 +36,18 @@ function MainTabs() {
           backgroundColor: COLORS.surface,
           borderTopColor: COLORS.border,
           borderTopWidth: 1,
-          minHeight: 62 + insets.bottom,
-          paddingTop: 6,
-          paddingBottom: Math.max(8, insets.bottom),
-          elevation: 6,
-          shadowColor: COLORS.ink,
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.05,
-          shadowRadius: 6,
+          height: (type.caption > 15 ? 78 : 74) + insets.bottom,
+          paddingTop: 4,
+          paddingBottom: Math.max(6, insets.bottom),
+          elevation: 0,
+        },
+        tabBarItemStyle: {
+          paddingVertical: 2,
         },
         tabBarLabelStyle: {
           fontFamily: fonts.semiBold,
           fontSize: type.caption,
+          lineHeight: type.caption + 4,
           marginBottom: 2,
         },
         tabBarIcon: ({ color, size }) => {
@@ -73,6 +79,28 @@ function MainTabs() {
 
 export function RootNavigator() {
   const { t, fonts, type } = useLanguage();
+  const { user, token, bootstrapping, bootSlow, bootError, retrySession, logout } = useAuth();
+
+  if (bootstrapping) {
+    return (
+      <ScreenContainer>
+        <LoadingState message={bootSlow ? t.common.connectingSlow : t.auth.checkingSession} />
+      </ScreenContainer>
+    );
+  }
+
+  if (token && !user && bootError) {
+    return (
+      <ScreenContainer>
+        <ErrorState
+          message={bootError}
+          onRetry={retrySession}
+          secondaryLabel={t.settings.logoutButton}
+          onSecondary={logout}
+        />
+      </ScreenContainer>
+    );
+  }
 
   const stackHeaderOptions = {
     headerShown: true,
@@ -84,35 +112,48 @@ export function RootNavigator() {
 
   return (
     <NavigationContainer>
-      <AppStack.Navigator
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: COLORS.background },
-        }}
-      >
-        <AppStack.Screen name="MainTabs" component={MainTabs} />
-        <AppStack.Screen
-          name="WorkerForm"
-          component={WorkerFormScreen}
-          options={stackHeaderOptions}
-        />
-        <AppStack.Screen
-          name="WorkerDetail"
-          component={WorkerDetailScreen}
-          options={{
-            ...stackHeaderOptions,
-            title: t.workerDetail.title,
+      {user ? (
+        <AppStack.Navigator
+          key={user.id}
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: COLORS.background },
           }}
-        />
-        <AppStack.Screen
-          name="MarkPaid"
-          component={MarkPaidScreen}
-          options={{
-            ...stackHeaderOptions,
-            title: t.markPaid.title,
+        >
+          <AppStack.Screen name="MainTabs" component={MainTabs} />
+          <AppStack.Screen
+            name="WorkerForm"
+            component={WorkerFormScreen}
+            options={stackHeaderOptions}
+          />
+          <AppStack.Screen
+            name="WorkerDetail"
+            component={WorkerDetailScreen}
+            options={{
+              ...stackHeaderOptions,
+              title: t.workerDetail.title,
+            }}
+          />
+          <AppStack.Screen
+            name="MarkPaid"
+            component={MarkPaidScreen}
+            options={{
+              ...stackHeaderOptions,
+              title: t.markPaid.title,
+            }}
+          />
+        </AppStack.Navigator>
+      ) : (
+        <AuthStack.Navigator
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: COLORS.background },
           }}
-        />
-      </AppStack.Navigator>
+        >
+          <AuthStack.Screen name="Login" component={LoginScreen} />
+          <AuthStack.Screen name="Register" component={RegisterScreen} />
+        </AuthStack.Navigator>
+      )}
     </NavigationContainer>
   );
 }
