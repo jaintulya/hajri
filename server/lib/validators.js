@@ -1,0 +1,151 @@
+const { isValidYMD } = require('./dates');
+
+function createHttpError(message, status = 400) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+/**
+ * Wraps an async Express route handler so rejected promises route to Express error middleware.
+ */
+function asyncHandler(fn) {
+  return function wrappedRoute(req, res, next) {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+function validateText(raw, label, maxLength = 80) {
+  if (typeof raw !== 'string') {
+    return { ok: false, message: `${label} is required.` };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, message: `${label} is required.` };
+  }
+  if (trimmed.length > maxLength) {
+    return { ok: false, message: `${label} must be at most ${maxLength} characters.` };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function validateMobile(raw, { required = true } = {}) {
+  if (!required && (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === ''))) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== 'string' || !/^\d{10}$/.test(raw.trim())) {
+    return { ok: false, message: 'Mobile number must be 10 digits.' };
+  }
+  return { ok: true, value: raw.trim() };
+}
+
+function validatePin(raw) {
+  if (typeof raw !== 'string' || !/^\d{6}$/.test(raw.trim())) {
+    return { ok: false, message: 'PIN must be exactly 6 digits.' };
+  }
+  return { ok: true, value: raw.trim() };
+}
+
+function validateCategory(raw) {
+  if (raw !== 'house' && raw !== 'business') {
+    return { ok: false, message: 'Category must be house or business.' };
+  }
+  return { ok: true, value: raw };
+}
+
+function parseWholeInt(raw) {
+  if (typeof raw === 'number') {
+    return Number.isInteger(raw) ? raw : NaN;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  }
+  return NaN;
+}
+
+function validateWholeRupees(raw, label = 'Monthly salary') {
+  const num = parseWholeInt(raw);
+  if (!Number.isInteger(num) || num <= 0) {
+    return { ok: false, message: `${label} must be a whole rupee amount above 0.` };
+  }
+  return { ok: true, value: num };
+}
+
+function validateCycleStartDay(raw) {
+  const num = parseWholeInt(raw);
+  if (!Number.isInteger(num) || num < 1 || num > 31) {
+    return { ok: false, message: 'Salary cycle start day must be between 1 and 31.' };
+  }
+  return { ok: true, value: num };
+}
+
+function validateWeeklyOff(raw) {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, value: null };
+  }
+  const num = parseWholeInt(raw);
+  if (!Number.isInteger(num) || num < 0 || num > 6) {
+    return { ok: false, message: 'Weekly off must be 0 (Sunday) to 6 (Saturday), or none.' };
+  }
+  return { ok: true, value: num };
+}
+
+function validateDateString(raw, label = 'Date') {
+  if (!isValidYMD(raw)) {
+    return { ok: false, message: `${label} must be a valid YYYY-MM-DD date.` };
+  }
+  return { ok: true, value: raw };
+}
+
+/**
+ * Shared validator for worker creation (existingWorker = null) and updates.
+ */
+function validateWorkerPayload(body, existingWorker = null) {
+  if (!body || typeof body !== 'object') {
+    return { ok: false, message: 'Request body must be a JSON object.' };
+  }
+
+  const fields = {};
+  const rules = [
+    ['name', () => validateText(body.name, 'Worker name', 80)],
+    ['mobile', () => validateMobile(body.mobile, { required: false })],
+    ['category', () => validateCategory(body.category)],
+    ['role', () => validateText(body.role, 'Role', 50)],
+    ['monthlySalary', () => validateWholeRupees(body.monthlySalary, 'Monthly salary')],
+    ['cycleStartDay', () => validateCycleStartDay(body.cycleStartDay)],
+    ['startDate', () => validateDateString(body.startDate, 'Start date')],
+  ];
+
+  for (const [key, checkFn] of rules) {
+    if (!existingWorker || body[key] !== undefined) {
+      const check = checkFn();
+      if (!check.ok) return check;
+      fields[key] = check.value;
+    }
+  }
+
+  if (body.weeklyOff !== undefined) {
+    const check = validateWeeklyOff(body.weeklyOff);
+    if (!check.ok) return check;
+    fields.weeklyOff = check.value;
+  } else if (!existingWorker) {
+    fields.weeklyOff = null;
+  }
+
+  return { ok: true, fields };
+}
+
+module.exports = {
+  createHttpError,
+  asyncHandler,
+  validateText,
+  validateMobile,
+  validatePin,
+  validateCategory,
+  validateWholeRupees,
+  validateCycleStartDay,
+  validateWeeklyOff,
+  validateDateString,
+  validateWorkerPayload,
+};
