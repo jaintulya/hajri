@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADII, SHADOW, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SHADOW, SPACING, TOUCH, TYPE, getLineHeight } from '../theme';
 import { LANGUAGES as LANG_OPTIONS } from '../strings';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -45,7 +45,7 @@ export function AvatarBadge({ name, category = 'house', status = null, size = 42
         {
           width: size,
           height: size,
-          borderRadius: size / 2,
+          borderRadius: 14,
           backgroundColor: palette.bg,
           borderColor: palette.border,
         },
@@ -68,7 +68,7 @@ export function AvatarBadge({ name, category = 'house', status = null, size = 42
 }
 
 export function SegmentedTabs({ items, value, onChange, style }) {
-  const { fonts, type } = useLanguage();
+  const { fonts, language, type } = useLanguage();
   return (
     <View style={[styles.segmentTrack, style]}>
       {items.map((item) => {
@@ -82,15 +82,15 @@ export function SegmentedTabs({ items, value, onChange, style }) {
             style={({ pressed }) => [
               styles.segmentBtn,
               selected && styles.segmentBtnActive,
-              selected && SHADOW.card,
-              pressed && !selected && { opacity: 0.7 },
+              selected && SHADOW.segmentActive,
+              pressed && !selected && { opacity: 0.72 },
             ]}
           >
             {item.icon ? (
               <MaterialIcons
                 name={item.icon}
                 size={17}
-                color={selected ? COLORS.primary : COLORS.secondaryInk}
+                color={selected ? COLORS.textOnBlue : COLORS.secondaryInk}
               />
             ) : null}
             <Text
@@ -101,7 +101,8 @@ export function SegmentedTabs({ items, value, onChange, style }) {
                 styles.segmentText,
                 {
                   fontSize: type.label,
-                  color: selected ? COLORS.ink : COLORS.secondaryInk,
+                  lineHeight: getLineHeight(type.label, language),
+                  color: selected ? COLORS.textOnBlue : COLORS.ink,
                   fontFamily: selected ? fonts.bold : fonts.medium,
                 },
               ]}
@@ -222,15 +223,17 @@ const styles = StyleSheet.create({
   },
   segmentTrack: {
     flexDirection: 'row',
-    backgroundColor: COLORS.track,
-    borderRadius: RADII.md,
-    padding: 3,
-    gap: 3,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.lg,
+    padding: 4,
+    gap: 4,
   },
   segmentBtn: {
     flex: 1,
     minHeight: TOUCH.minTarget,
-    borderRadius: RADII.sm,
+    borderRadius: RADII.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -238,9 +241,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
   },
   segmentBtnActive: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.primary,
   },
   segmentText: {
     fontSize: TYPE.label,
@@ -293,7 +294,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(28, 35, 31, 0.48)',
+    backgroundColor: COLORS.backdrop,
     justifyContent: 'flex-end',
   },
   langSheet: {

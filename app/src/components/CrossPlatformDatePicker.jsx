@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SHADOW, SPACING, TOUCH, TYPE, getLineHeight } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { isValidYMD, pickerDateToYMD, ymdToPickerDate } from '../utils/format';
 import { PrimaryButton } from './PrimaryButton';
@@ -17,7 +17,7 @@ export function CrossPlatformDatePicker({
   onSelectYMD,
   onClose,
 }) {
-  const { t, fonts, type } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
   const [draftYMD, setDraftYMD] = useState(valueYMD);
 
   useEffect(() => {
@@ -62,8 +62,17 @@ export function CrossPlatformDatePicker({
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <Text style={[styles.title, { fontFamily: fonts.bold, fontSize: type.title }]}>
+        <View style={[styles.card, SHADOW.receipt]}>
+          <Text
+            style={[
+              styles.title,
+              {
+                fontFamily: fonts.bold,
+                fontSize: type.title,
+                lineHeight: getLineHeight(type.title, language),
+              },
+            ]}
+          >
             {t.workerForm.pickDate}
           </Text>
           <View style={styles.webInputWrap}>
@@ -75,12 +84,12 @@ export function CrossPlatformDatePicker({
               onChange: (e) => clampYMD(e.target.value),
               style: {
                 width: '100%',
-                minHeight: 48,
+                minHeight: 52,
                 fontSize: 18,
-                padding: '10px 12px',
-                borderRadius: 8,
-                border: `1.5px solid ${COLORS.borderStrong}`,
-                backgroundColor: COLORS.surfaceElevated,
+                padding: '10px 14px',
+                borderRadius: 14,
+                border: `1.5px solid ${COLORS.inputBorder}`,
+                backgroundColor: COLORS.inputBg,
                 color: COLORS.ink,
                 boxSizing: 'border-box',
               },
@@ -112,7 +121,7 @@ export function CrossPlatformDatePicker({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(31, 36, 33, 0.5)',
+    backgroundColor: COLORS.backdrop,
     alignItems: 'center',
     justifyContent: 'center',
     padding: SPACING.md,
@@ -121,9 +130,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 360,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
+    borderRadius: RADII.lg,
     padding: SPACING.lg,
   },
   title: {

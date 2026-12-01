@@ -38,6 +38,8 @@ export function PaymentMethodSelector({ items, value, onChange, disabled = false
           >
             <Text
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
               style={{
                 fontSize: labelSize,
                 lineHeight: getLineHeight(labelSize, language),

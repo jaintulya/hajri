@@ -168,7 +168,7 @@ export function GiveHolidayModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(28, 35, 31, 0.48)',
+    backgroundColor: COLORS.backdrop,
     justifyContent: 'flex-end',
   },
   sheet: {

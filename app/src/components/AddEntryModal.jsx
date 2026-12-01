@@ -169,7 +169,7 @@ export function AddEntryModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(28, 35, 31, 0.48)',
+    backgroundColor: COLORS.backdrop,
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -193,12 +193,12 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xs,
   },
   dateBtn: {
-    minHeight: TOUCH.minTarget + 4,
+    minHeight: TOUCH.field,
     borderWidth: 1.5,
-    borderColor: COLORS.border,
+    borderColor: COLORS.inputBorder,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: SPACING.sm + 4,
+    backgroundColor: COLORS.inputBg,
+    paddingHorizontal: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,

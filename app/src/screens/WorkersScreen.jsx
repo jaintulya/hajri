@@ -1,19 +1,34 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import { formatDateShort, formatRupees, getTodayKolkataLocal } from '../utils/format';
-import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
-import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
-import { PrimaryButton } from '../components/PrimaryButton';
+import { triggerLightHaptic, useReduceMotion } from '../utils/feedback';
+import { COLORS, RADII, SHADOW, TABULAR_NUMS, TOUCH, getLineHeight } from '../theme';
+import { PlusIcon, TallyLogoMark } from '../components/HajriIcons';
+import { FilterPills, HeaderButton, PrimaryButton } from '../components/PrimaryButton';
+import { InlineBanner } from '../components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '../components/StatusViews';
-import { AvatarBadge, SegmentedTabs } from '../components/LedgerUI';
+import { AvatarBadge } from '../components/LedgerUI';
 
 export function WorkersScreen({ navigation }) {
   const { t, fonts, language, type } = useLanguage();
+  const reduceMotion = useReduceMotion();
 
   const hasLoadedRef = useRef(false);
   const [loading, setLoading] = useState(true);
@@ -22,8 +37,24 @@ export function WorkersScreen({ navigation }) {
   const [error, setError] = useState('');
   const [workers, setWorkers] = useState([]);
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [filter, setFilter] = useState('all'); // all | due | house | business
   const today = getTodayKolkataLocal();
+
+  const sheetAnim = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      sheetAnim.setValue(1);
+      return;
+    }
+    Animated.timing(sheetAnim, {
+      toValue: 1,
+      duration: 250,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [reduceMotion, sheetAnim]);
 
   const loadWorkers = useCallback(
     async ({ silent = false, isRefresh = false } = {}) => {
@@ -87,7 +118,7 @@ export function WorkersScreen({ navigation }) {
   const activeWorkers = useMemo(() => filtered.filter((w) => !w.leftDate), [filtered]);
   const leftWorkers = useMemo(() => filtered.filter((w) => Boolean(w.leftDate)), [filtered]);
 
-  function renderWorkerRow(worker, index, isLeftSection = false) {
+  function renderWorkerCard(worker, isLeftSection = false) {
     const isDue = worker.nextSalaryDate && worker.nextSalaryDate <= today;
     let salaryDateText = t.workers.settledAll;
     let badgeTheme = { bg: COLORS.presentTint, color: COLORS.present, icon: 'check-circle' };
@@ -99,457 +130,653 @@ export function WorkersScreen({ navigation }) {
       );
       badgeTheme = isDue
         ? { bg: COLORS.halfTint, color: COLORS.half, icon: 'schedule' }
-        : { bg: COLORS.rowAlt, color: COLORS.secondaryInk, icon: 'event' };
+        : { bg: COLORS.inputBg, color: COLORS.secondaryInk, icon: 'event' };
     }
 
     return (
       <View
         key={worker.id}
         style={[
-          styles.rowWrap,
-          index > 0 && styles.rowDivider,
-          isLeftSection && styles.leftRowBg,
+          styles.workerCard,
+          SHADOW.card,
+          isLeftSection && styles.leftCardTint,
         ]}
       >
-        <View style={styles.rowPressable}>
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            navigation.navigate('WorkerDetail', { workerId: worker.id });
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`${t.workers.openDetail} ${worker.name}`}
+          style={({ pressed }) => [styles.cardTopPress, { opacity: pressed ? 0.76 : 1 }]}
+        >
+          <AvatarBadge
+            name={worker.name}
+            category={worker.category}
+            isLeft={isLeftSection}
+            size={48}
+          />
+
+          <View style={styles.nameBlock}>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: fonts.extraBold,
+                fontSize: type.workerName - 1,
+                lineHeight: getLineHeight(type.workerName - 1, language),
+                color: COLORS.ink,
+              }}
+            >
+              {worker.name}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: fonts.regular,
+                fontSize: type.small,
+                lineHeight: getLineHeight(type.small, language),
+                color: COLORS.secondaryInk,
+                marginTop: 2,
+              }}
+            >
+              {worker.role} • {worker.category === 'house' ? t.common.house : t.common.business}
+            </Text>
+          </View>
+
+          <View style={styles.salaryCol}>
+            <Text
+              style={[
+                TABULAR_NUMS,
+                {
+                  fontFamily: fonts.extraBold,
+                  fontSize: type.body,
+                  lineHeight: getLineHeight(type.body, language),
+                  color: COLORS.ink,
+                },
+              ]}
+            >
+              {formatRupees(worker.monthlySalary)}
+            </Text>
+            <Text
+              style={{
+                fontFamily: fonts.regular,
+                fontSize: type.micro,
+                lineHeight: getLineHeight(type.micro, language),
+                color: COLORS.secondaryInk,
+              }}
+            >
+              {t.workers.perMonthUnit}
+            </Text>
+          </View>
+        </Pressable>
+
+        <View style={styles.cardFooter}>
           <Pressable
-            onPress={() => navigation.navigate('WorkerDetail', { workerId: worker.id })}
+            onPress={() => {
+              triggerLightHaptic();
+              navigation.navigate('WorkerDetail', { workerId: worker.id });
+            }}
             accessibilityRole="button"
             accessibilityLabel={`${t.workers.openDetail} ${worker.name}`}
-            style={({ pressed }) => [{ opacity: pressed ? 0.72 : 1 }]}
+            style={({ pressed }) => [styles.badgesCol, { opacity: pressed ? 0.76 : 1 }]}
           >
-            <View style={styles.rowTop}>
-              <AvatarBadge
-                name={worker.name}
-                category={worker.category}
-                isLeft={isLeftSection}
-                size={44}
-              />
-
-              <View style={styles.nameBlock}>
-                <Text style={[styles.rowName, { fontFamily: fonts.bold, fontSize: type.body + 1 }]} numberOfLines={1}>
-                  {worker.name}
-                </Text>
-                <Text style={[styles.rowRole, { fontFamily: fonts.regular, fontSize: type.caption }]} numberOfLines={1}>
-                  {worker.role} •{' '}
-                  {worker.category === 'house' ? t.common.house : t.common.business}
-                </Text>
-              </View>
-
-              <View style={styles.salaryCol}>
-                <Text style={[styles.salaryNum, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.body }]}>
-                  {formatRupees(worker.monthlySalary)}
-                </Text>
-                <Text style={[styles.salarySub, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-                  {t.workers.perMonthUnit}
-                </Text>
-              </View>
+            <View style={[styles.statusPill, { backgroundColor: badgeTheme.bg }]}>
+              <MaterialIcons name={badgeTheme.icon} size={15} color={badgeTheme.color} />
+              <Text
+                style={{
+                  color: badgeTheme.color,
+                  fontFamily: fonts.semiBold,
+                  fontSize: type.small,
+                  lineHeight: getLineHeight(type.small, language),
+                  flexShrink: 1,
+                }}
+              >
+                {salaryDateText}
+              </Text>
             </View>
+
+            {worker.leftDate ? (
+              <View style={[styles.statusPill, { backgroundColor: COLORS.absentTint }]}>
+                <MaterialIcons name="person-off" size={15} color={COLORS.absent} />
+                <Text
+                  style={{
+                    color: COLORS.absent,
+                    fontFamily: fonts.bold,
+                    fontSize: type.small,
+                    lineHeight: getLineHeight(type.small, language),
+                  }}
+                >
+                  {formatTemplate(t.workers.leftOn, {
+                    date: formatDateShort(worker.leftDate, { includeYear: true, language }),
+                  })}
+                </Text>
+              </View>
+            ) : null}
           </Pressable>
 
-          <View style={styles.rowFooter}>
-            <Pressable
-              onPress={() => navigation.navigate('WorkerDetail', { workerId: worker.id })}
-              accessibilityRole="button"
-              accessibilityLabel={`${t.workers.openDetail} ${worker.name}`}
-              style={({ pressed }) => [styles.badgesCol, { opacity: pressed ? 0.72 : 1 }]}
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              navigation.navigate('WorkerForm', { worker });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`${t.common.edit} ${worker.name}`}
+            style={({ pressed }) => [styles.editBtn, { opacity: pressed ? 0.72 : 1 }]}
+          >
+            <MaterialIcons name="edit" size={16} color={COLORS.primary} />
+            <Text
+              style={{
+                fontFamily: fonts.bold,
+                fontSize: type.small,
+                lineHeight: getLineHeight(type.small, language),
+                color: COLORS.primary,
+              }}
             >
-              <View style={[styles.statusPill, { backgroundColor: badgeTheme.bg }]}>
-                <MaterialIcons name={badgeTheme.icon} size={15} color={badgeTheme.color} />
-                <Text style={[styles.statusPillText, { color: badgeTheme.color, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                  {salaryDateText}
-                </Text>
-              </View>
-
-              {worker.leftDate ? (
-                <View style={[styles.statusPill, { backgroundColor: COLORS.absentTint }]}>
-                  <MaterialIcons name="person-off" size={15} color={COLORS.absent} />
-                  <Text style={[styles.statusPillText, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                    {formatTemplate(t.workers.leftOn, {
-                      date: formatDateShort(worker.leftDate, { includeYear: true, language }),
-                    })}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
-
-            <Pressable
-              onPress={() => navigation.navigate('WorkerForm', { worker })}
-              accessibilityRole="button"
-              accessibilityLabel={`${t.common.edit} ${worker.name}`}
-              style={({ pressed }) => [styles.editBtn, { opacity: pressed ? 0.65 : 1 }]}
-            >
-              <MaterialIcons name="edit" size={16} color={COLORS.primary} />
-              <Text style={[styles.editBtnText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                {t.common.edit}
-              </Text>
-            </Pressable>
-          </View>
+              {t.common.edit}
+            </Text>
+          </Pressable>
         </View>
       </View>
     );
   }
 
+  const sheetAnimatedStyle = {
+    opacity: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }),
+    transform: [
+      {
+        translateY: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }),
+      },
+    ],
+  };
+
   return (
-    <ScreenContainer
-      refreshing={refreshing}
-      onRefresh={() => loadWorkers({ isRefresh: true })}
-    >
-      <Text style={[styles.title, { fontFamily: fonts.bold, fontSize: type.heading }]}>
-        {t.workers.title}
-      </Text>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      {/* Deep Ink-Blue Header */}
+      <View style={styles.blueHeader}>
+        <View style={styles.orbRing} pointerEvents="none" />
 
-      <PrimaryButton
-        label={t.workers.addWorker}
-        onPress={() => navigation.navigate('WorkerForm')}
-        icon="person-add"
-        style={styles.addMainBtn}
-      />
+        <View style={styles.topRow}>
+          <View style={styles.brandRow}>
+            <TallyLogoMark width={28} height={24} />
+            <Text
+              style={{
+                fontFamily: fonts.extraBold,
+                fontSize: type.heading,
+                lineHeight: getLineHeight(type.heading, language),
+                color: COLORS.textOnBlue,
+              }}
+            >
+              {t.workers.title}
+            </Text>
+          </View>
 
-      {slowRequest && !loading ? (
-        <View style={styles.bannerGap}>
-          <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
+          <HeaderButton
+            leftIcon={<PlusIcon color={COLORS.textOnBlue} size={16} />}
+            label={t.today.addShort}
+            accessibilityLabel={t.workers.addWorker}
+            onPress={() => navigation.navigate('WorkerForm')}
+          />
         </View>
-      ) : null}
 
-      {/* Flat Payroll Summary Bar */}
-      {workers.length > 0 ? (
-        <View style={styles.overviewBox}>
-          <View style={styles.overviewTop}>
-            <View style={styles.overviewLeft}>
-              <Text style={[styles.overviewLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+        {workers.length > 0 ? (
+          <View style={styles.statsRow}>
+            <View style={styles.payrollLeft}>
+              <Text
+                style={{
+                  fontFamily: fonts.medium,
+                  fontSize: type.small,
+                  lineHeight: getLineHeight(type.small, language),
+                  color: COLORS.textOnBlueMuted,
+                }}
+              >
                 {t.workers.monthlyPayrollLabel}
               </Text>
-              <Text style={[styles.overviewMoney, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.money }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                style={[
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.extraBold,
+                    fontSize: type.money,
+                    lineHeight: Math.ceil(type.money * 1.12),
+                    color: COLORS.marigold,
+                    letterSpacing: -1,
+                  },
+                ]}
+              >
                 {formatRupees(stats.totalPayroll)}
               </Text>
             </View>
 
-            <View style={styles.overviewStatPill}>
-              <MaterialIcons name="people" size={16} color={COLORS.primary} />
-              <Text style={[styles.overviewStatText, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.caption }]}>
-                {stats.activeCount} {t.workers.activeStaffLabel}
-              </Text>
+            <View style={styles.headerStatsRight}>
+              <View style={styles.headerStatPill}>
+                <MaterialIcons name="people" size={16} color={COLORS.textOnBlueMuted} />
+                <Text
+                  style={[
+                    TABULAR_NUMS,
+                    {
+                      fontFamily: fonts.bold,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                      color: COLORS.textOnBlue,
+                    },
+                  ]}
+                >
+                  {stats.activeCount} {t.workers.activeStaffLabel}
+                </Text>
+              </View>
+
+              {stats.dueCount > 0 ? (
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setFilter((prev) => (prev === 'due' ? 'all' : 'due'));
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={formatTemplate(t.workers.dueNowBanner, {
+                    count: stats.dueCount,
+                  })}
+                  style={({ pressed }) => [
+                    styles.headerDuePill,
+                    filter === 'due' && styles.headerDuePillActive,
+                    { opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  <MaterialIcons
+                    name="schedule"
+                    size={16}
+                    color={filter === 'due' ? COLORS.ink : COLORS.marigold}
+                  />
+                  <Text
+                    style={[
+                      TABULAR_NUMS,
+                      {
+                        fontFamily: fonts.bold,
+                        fontSize: type.small,
+                        lineHeight: getLineHeight(type.small, language),
+                        color: filter === 'due' ? COLORS.ink : COLORS.marigold,
+                      },
+                    ]}
+                  >
+                    {formatTemplate(t.workers.dueNowBanner, { count: stats.dueCount })}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
+        ) : null}
+      </View>
 
-          {stats.dueCount > 0 ? (
-            <Pressable
-              onPress={() => setFilter((prev) => (prev === 'due' ? 'all' : 'due'))}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.dueBannerBtn, { opacity: pressed ? 0.8 : 1 }]}
-            >
-              <MaterialIcons name="schedule" size={17} color={COLORS.half} />
-              <Text style={[styles.dueBadgeText, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.label }]}>
-                {formatTemplate(t.workers.dueNowBanner, { count: stats.dueCount })}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-
-      {/* Filter & Search */}
-      {workers.length > 0 ? (
-        <>
-          <SegmentedTabs
-            value={filter}
-            onChange={setFilter}
-            style={styles.filterTrack}
-            items={[
-              { key: 'all', label: t.common.all },
-              { key: 'due', label: formatTemplate(t.workers.dueFilter, { count: stats.dueCount }) },
-              { key: 'house', label: t.common.house },
-              { key: 'business', label: t.common.business },
-            ]}
+      {/* Rising Pale-Blue Sheet */}
+      <Animated.View style={[styles.sheetBody, sheetAnimatedStyle]}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadWorkers({ isRefresh: true })}
+              tintColor={COLORS.primary}
+              colors={[COLORS.primary]}
+            />
+          }
+        >
+          <PrimaryButton
+            label={t.workers.addWorker}
+            onPress={() => navigation.navigate('WorkerForm')}
+            icon="plus"
+            style={styles.addMainBtn}
           />
 
-          <View style={styles.searchBox}>
-            <MaterialIcons name="search" size={20} color={COLORS.secondaryInk} />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder={t.workers.searchPlaceholder}
-              placeholderTextColor={COLORS.mutedInk}
-              style={[styles.searchInput, { fontFamily: fonts.regular, fontSize: type.body }]}
-            />
-            {search.length > 0 ? (
-              <Pressable
-                onPress={() => setSearch('')}
-                accessibilityRole="button"
-                accessibilityLabel={t.common.clear}
-                style={styles.clearBtn}
-              >
-                <MaterialIcons name="close" size={17} color={COLORS.primary} />
-                <Text style={[styles.clearText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                  {t.common.clear}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </>
-      ) : null}
-
-      {/* List Content */}
-      {loading ? (
-        <LoadingState slow={slowRequest} />
-      ) : error ? (
-        <ErrorState message={error} onRetry={() => loadWorkers()} />
-      ) : workers.length === 0 ? (
-        <EmptyState
-          icon="people-outline"
-          title={t.workers.emptyTitle}
-          body={t.workers.emptyBody}
-          actionLabel={t.workers.addWorker}
-          onAction={() => navigation.navigate('WorkerForm')}
-        />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          icon={filter === 'due' ? 'check-circle-outline' : 'search-off'}
-          title={filter === 'due' && !search ? t.workers.dueEmptyTitle : t.workers.searchEmptyTitle}
-          body={filter === 'due' && !search ? t.workers.dueEmptyBody : t.workers.searchEmptyBody}
-          actionLabel={t.common.all}
-          onAction={() => {
-            setFilter('all');
-            setSearch('');
-          }}
-        />
-      ) : (
-        <View>
-          {activeWorkers.length > 0 ? (
-            <View style={styles.registerBox}>
-              {activeWorkers.map((w, idx) => renderWorkerRow(w, idx, false))}
-            </View>
-          ) : leftWorkers.length > 0 ? (
-            <View style={styles.emptyInlineCard}>
-              <Text style={[styles.rowRole, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-                {t.workers.noActiveNotice}
-              </Text>
+          {slowRequest && !loading ? (
+            <View style={styles.bannerGap}>
+              <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
             </View>
           ) : null}
 
-          {leftWorkers.length > 0 ? (
-            <View style={styles.leftSection}>
-              <Text style={[styles.sectionHeading, { fontFamily: fonts.bold, fontSize: type.caption }]}>
-                {formatTemplate(t.workers.leftWorkersHeading, { count: leftWorkers.length })}
-              </Text>
-              <View style={styles.registerBox}>
-                {leftWorkers.map((w, idx) => renderWorkerRow(w, idx, true))}
+          {workers.length > 0 ? (
+            <View style={styles.controlsGap}>
+              <FilterPills
+                value={filter}
+                onChange={setFilter}
+                items={[
+                  { key: 'all', label: t.common.all },
+                  {
+                    key: 'due',
+                    label: formatTemplate(t.workers.dueFilter, { count: stats.dueCount }),
+                  },
+                  { key: 'house', label: t.common.house },
+                  { key: 'business', label: t.common.business },
+                ]}
+              />
+
+              <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
+                <MaterialIcons name="search" size={20} color={COLORS.secondaryInk} />
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setSearchFocused(false)}
+                  placeholder={t.workers.searchPlaceholder}
+                  placeholderTextColor={COLORS.placeholderInk}
+                  style={[
+                    styles.searchInput,
+                    {
+                      fontFamily: fonts.regular,
+                      fontSize: type.body,
+                      lineHeight: getLineHeight(type.body, language),
+                    },
+                  ]}
+                />
+                {search.length > 0 ? (
+                  <Pressable
+                    onPress={() => setSearch('')}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.common.clear}
+                    style={styles.clearBtn}
+                  >
+                    <MaterialIcons name="close" size={18} color={COLORS.primary} />
+                    <Text
+                      style={{
+                        fontFamily: fonts.semiBold,
+                        fontSize: type.small,
+                        lineHeight: getLineHeight(type.small, language),
+                        color: COLORS.primary,
+                      }}
+                    >
+                      {t.common.clear}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           ) : null}
-        </View>
-      )}
-    </ScreenContainer>
+
+          {loading ? (
+            <LoadingState slow={slowRequest} />
+          ) : error ? (
+            <ErrorState message={error} onRetry={() => loadWorkers()} />
+          ) : workers.length === 0 ? (
+            <EmptyState
+              icon="people-outline"
+              title={t.workers.emptyTitle}
+              body={t.workers.emptyBody}
+              actionLabel={t.workers.addWorker}
+              onAction={() => navigation.navigate('WorkerForm')}
+            />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={filter === 'due' ? 'check-circle-outline' : 'search-off'}
+              title={
+                filter === 'due' && !search
+                  ? t.workers.dueEmptyTitle
+                  : t.workers.searchEmptyTitle
+              }
+              body={
+                filter === 'due' && !search
+                  ? t.workers.dueEmptyBody
+                  : t.workers.searchEmptyBody
+              }
+              actionLabel={t.common.all}
+              onAction={() => {
+                setFilter('all');
+                setSearch('');
+              }}
+            />
+          ) : (
+            <View style={styles.cardsColumn}>
+              {activeWorkers.length > 0 ? (
+                <View style={styles.cardsColumn}>
+                  {activeWorkers.map((w) => renderWorkerCard(w, false))}
+                </View>
+              ) : leftWorkers.length > 0 ? (
+                <View style={[styles.emptyInlineCard, SHADOW.card]}>
+                  <Text
+                    style={{
+                      fontFamily: fonts.regular,
+                      fontSize: type.label,
+                      lineHeight: getLineHeight(type.label, language),
+                      color: COLORS.secondaryInk,
+                    }}
+                  >
+                    {t.workers.noActiveNotice}
+                  </Text>
+                </View>
+              ) : null}
+
+              {leftWorkers.length > 0 ? (
+                <View style={styles.leftSection}>
+                  <Text
+                    style={{
+                      fontFamily: fonts.bold,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                      color: COLORS.secondaryInk,
+                      textTransform: 'uppercase',
+                      letterSpacing: 0.6,
+                      marginBottom: 8,
+                    }}
+                  >
+                    {formatTemplate(t.workers.leftWorkersHeading, {
+                      count: leftWorkers.length,
+                    })}
+                  </Text>
+                  <View style={styles.cardsColumn}>
+                    {leftWorkers.map((w) => renderWorkerCard(w, true))}
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          )}
+        </ScrollView>
+      </Animated.View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  title: {
-    fontSize: TYPE.heading,
-    color: COLORS.ink,
-    marginBottom: SPACING.sm,
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.primary,
   },
-  addMainBtn: {
-    marginBottom: SPACING.md,
+  blueHeader: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 16,
+    position: 'relative',
+    overflow: 'hidden',
   },
-  bannerGap: {
-    marginBottom: SPACING.md,
+  orbRing: {
+    position: 'absolute',
+    right: -66,
+    top: -65,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    borderWidth: 28,
+    borderColor: COLORS.headerDeepRing,
   },
-  overviewBox: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    padding: SPACING.md,
-    marginBottom: SPACING.md,
-  },
-  overviewTop: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
+    minHeight: TOUCH.minTarget,
+    gap: 10,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  statsRow: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 12,
     flexWrap: 'wrap',
   },
-  overviewLeft: {
+  payrollLeft: {
     flex: 1,
     minWidth: 160,
   },
-  overviewLabel: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
+  headerStatsRight: {
+    alignItems: 'flex-end',
+    gap: 6,
   },
-  overviewMoney: {
-    fontSize: TYPE.money,
-    color: COLORS.primary,
-    marginTop: 2,
-  },
-  overviewStatPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.primaryTint,
-    borderRadius: RADII.md,
-    paddingHorizontal: SPACING.sm + 4,
-    paddingVertical: SPACING.xs + 2,
-  },
-  overviewStatText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
-  },
-  dueBannerBtn: {
-    marginTop: SPACING.sm,
-    paddingTop: SPACING.sm,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
+  headerStatPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.headerBtnBg,
+    borderWidth: 1,
+    borderColor: COLORS.headerBtnBorder,
+  },
+  headerDuePill: {
     minHeight: TOUCH.minTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.headerBtnBg,
+    borderWidth: 1,
+    borderColor: COLORS.marigoldEdge,
   },
-  dueBadgeText: {
-    fontSize: TYPE.label,
-    color: COLORS.half,
+  headerDuePillActive: {
+    backgroundColor: COLORS.marigold,
+    borderColor: COLORS.marigold,
   },
-  filterTrack: {
-    marginBottom: SPACING.sm,
+  sheetBody: {
+    flex: 1,
+    backgroundColor: COLORS.page,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    overflow: 'hidden',
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 24,
+  },
+  addMainBtn: {
+    marginBottom: 12,
+  },
+  bannerGap: {
+    marginBottom: 12,
+  },
+  controlsGap: {
+    gap: 10,
+    marginBottom: 12,
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
-    backgroundColor: COLORS.surface,
+    gap: 8,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 4,
-    marginBottom: SPACING.md,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 14,
+  },
+  searchBoxFocused: {
+    borderWidth: 2,
+    borderColor: COLORS.primary,
   },
   searchInput: {
     flex: 1,
-    fontSize: TYPE.body,
+    minWidth: 0,
     color: COLORS.ink,
-    paddingVertical: SPACING.sm,
+    paddingVertical: 8,
   },
   clearBtn: {
+    minHeight: TOUCH.minTarget,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: 8,
   },
-  clearText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
+  cardsColumn: {
+    gap: 10,
   },
-  registerBox: {
+  workerCard: {
     backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    padding: 14,
+  },
+  leftCardTint: {
+    backgroundColor: '#F6F8FC',
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    overflow: 'hidden',
   },
-  rowWrap: {
-    backgroundColor: COLORS.surface,
-  },
-  rowDivider: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-  },
-  leftRowBg: {
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  rowPressable: {
-    padding: SPACING.md,
-  },
-  rowTop: {
+  cardTopPress: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 12,
+    minHeight: TOUCH.minTarget,
   },
   nameBlock: {
     flex: 1,
-  },
-  rowName: {
-    fontSize: TYPE.body + 1,
-    color: COLORS.ink,
-  },
-  rowRole: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    marginTop: 2,
+    minWidth: 0,
   },
   salaryCol: {
     alignItems: 'flex-end',
   },
-  salaryNum: {
-    fontSize: TYPE.body,
-    color: COLORS.ink,
-  },
-  salarySub: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-  },
-  rowFooter: {
+  cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
-    marginTop: SPACING.sm,
-    paddingTop: SPACING.sm,
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
+    borderTopColor: '#EAEEF7',
     flexWrap: 'wrap',
   },
   badgesCol: {
     flex: 1,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.xs + 2,
+    gap: 6,
+    minHeight: TOUCH.minTarget,
+    alignItems: 'center',
   },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    borderRadius: RADII.sm,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-  },
-  statusPillText: {
-    fontSize: TYPE.caption,
+    borderRadius: RADII.badge,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   editBtn: {
+    minHeight: TOUCH.minTarget,
+    minWidth: TOUCH.minTarget,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.primaryTint,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  editBtnText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.outlineBorder,
   },
   emptyInlineCard: {
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    padding: SPACING.md,
+    borderRadius: RADII.card,
+    padding: 16,
   },
   leftSection: {
-    marginTop: SPACING.lg,
-  },
-  sectionHeading: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: SPACING.sm,
+    marginTop: 12,
   },
 });

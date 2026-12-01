@@ -183,14 +183,15 @@ export function ChangePinModal({ visible, onClose, onSuccess }) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(26, 23, 20, 0.45)',
+    backgroundColor: COLORS.backdrop,
     justifyContent: 'flex-end',
   },
   sheet: {
     backgroundColor: COLORS.surface,
-    borderTopLeftRadius: RADII.lg,
-    borderTopRightRadius: RADII.lg,
-    paddingHorizontal: SPACING.md,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: SPACING.md + 4,
+    paddingTop: SPACING.sm + 4,
     paddingBottom: SPACING.lg,
     maxHeight: '88%',
   },

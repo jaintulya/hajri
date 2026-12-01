@@ -1,15 +1,15 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SHADOW, SPACING, TOUCH, TYPE, getLineHeight } from '../theme';
 import { useLanguage } from './LanguageContext';
 
 const ConfirmContext = createContext(null);
 
 /**
- * Provides cross-platform confirmation dialogs (native Alert on mobile, paper-ledger modal on web).
+ * Provides cross-platform confirmation dialogs (native Alert on mobile, bottom-sheet style modal on web).
  */
 export function ConfirmProvider({ children }) {
-  const { fonts, type } = useLanguage();
+  const { fonts, language, type } = useLanguage();
   const [dialog, setDialog] = useState(null);
 
   const showConfirm = useCallback(({ title, message, buttons = [] }) => {
@@ -33,14 +33,32 @@ export function ConfirmProvider({ children }) {
       {Platform.OS === 'web' && dialog ? (
         <Modal visible transparent animationType="fade" onRequestClose={() => setDialog(null)}>
           <View style={styles.backdrop}>
-            <View style={styles.card}>
+            <View style={[styles.card, SHADOW.receipt]}>
               {dialog.title ? (
-                <Text style={[styles.title, { fontFamily: fonts.bold, fontSize: type.title }]}>
+                <Text
+                  style={[
+                    styles.title,
+                    {
+                      fontFamily: fonts.extraBold,
+                      fontSize: type.title,
+                      lineHeight: getLineHeight(type.title, language),
+                    },
+                  ]}
+                >
                   {dialog.title}
                 </Text>
               ) : null}
               {dialog.message ? (
-                <Text style={[styles.message, { fontFamily: fonts.regular, fontSize: type.body }]}>
+                <Text
+                  style={[
+                    styles.message,
+                    {
+                      fontFamily: fonts.regular,
+                      fontSize: type.body,
+                      lineHeight: getLineHeight(type.body, language),
+                    },
+                  ]}
+                >
                   {dialog.message}
                 </Text>
               ) : null}
@@ -107,7 +125,7 @@ export function useConfirm() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(31, 36, 33, 0.5)',
+    backgroundColor: COLORS.backdrop,
     alignItems: 'center',
     justifyContent: 'center',
     padding: SPACING.md,
@@ -116,9 +134,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
+    borderRadius: RADII.lg,
     padding: SPACING.lg,
   },
   title: {

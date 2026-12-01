@@ -1,17 +1,27 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADII, SHADOW, SPACING, TYPE } from '../theme';
+import { COLORS, RADII, SHADOW, SPACING, TYPE, getLineHeight } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { PrimaryButton } from './PrimaryButton';
 
 export function LoadingState({ message, slow = false }) {
-  const { t, fonts, type } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
   const displayMsg = slow ? t.common.connectingSlow : message || t.common.loading;
   return (
     <View style={[styles.box, SHADOW.card]}>
       <ActivityIndicator size="large" color={COLORS.primary} />
-      <Text style={[styles.body, { fontFamily: fonts.regular, fontSize: type.body, marginTop: SPACING.sm }]}>
+      <Text
+        style={[
+          styles.body,
+          {
+            fontFamily: fonts.regular,
+            fontSize: type.body,
+            lineHeight: getLineHeight(type.body, language),
+            marginTop: SPACING.sm,
+          },
+        ]}
+      >
         {displayMsg}
       </Text>
     </View>
@@ -19,14 +29,36 @@ export function LoadingState({ message, slow = false }) {
 }
 
 export function EmptyState({ icon = 'menu-book', title, body, actionLabel, onAction }) {
-  const { fonts, type } = useLanguage();
+  const { fonts, language, type } = useLanguage();
   return (
     <View style={[styles.box, SHADOW.card]}>
       <View style={styles.iconCircle}>
         <MaterialIcons name={icon} size={28} color={COLORS.primary} />
       </View>
-      <Text style={[styles.title, { fontFamily: fonts.bold, fontSize: type.title }]}>{title}</Text>
-      <Text style={[styles.body, { fontFamily: fonts.regular, fontSize: type.body }]}>{body}</Text>
+      <Text
+        style={[
+          styles.title,
+          {
+            fontFamily: fonts.extraBold,
+            fontSize: type.title,
+            lineHeight: getLineHeight(type.title, language),
+          },
+        ]}
+      >
+        {title}
+      </Text>
+      <Text
+        style={[
+          styles.body,
+          {
+            fontFamily: fonts.regular,
+            fontSize: type.body,
+            lineHeight: getLineHeight(type.body, language),
+          },
+        ]}
+      >
+        {body}
+      </Text>
       {actionLabel && onAction ? (
         <PrimaryButton
           label={actionLabel}
@@ -39,13 +71,23 @@ export function EmptyState({ icon = 'menu-book', title, body, actionLabel, onAct
 }
 
 export function ErrorState({ message, onRetry, secondaryLabel, onSecondary }) {
-  const { t, fonts, type } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
   return (
     <View style={[styles.box, SHADOW.card]}>
       <View style={[styles.iconCircle, { backgroundColor: COLORS.absentTint }]}>
         <MaterialIcons name="error-outline" size={28} color={COLORS.absent} />
       </View>
-      <Text style={[styles.title, { fontFamily: fonts.bold, fontSize: type.title, color: COLORS.absent }]}>
+      <Text
+        style={[
+          styles.title,
+          {
+            fontFamily: fonts.bold,
+            fontSize: type.title,
+            lineHeight: getLineHeight(type.title, language),
+            color: COLORS.absent,
+          },
+        ]}
+      >
         {message || t.common.unexpectedError}
       </Text>
       {onRetry ? (
@@ -71,8 +113,6 @@ export function ErrorState({ message, onRetry, secondaryLabel, onSecondary }) {
 const styles = StyleSheet.create({
   box: {
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: RADII.lg,
     padding: SPACING.lg,
     alignItems: 'center',

@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING, TYPE } from '../theme';
+import { COLORS, RADIUS, SPACING, TYPE, getLineHeight } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 
 export function ScreenContainer({
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
 });
 
 export function InlineBanner({ tone = 'error', message, iconName }) {
-  const { fonts, type } = useLanguage();
+  const { fonts, language, type } = useLanguage();
   if (!message) return null;
 
   const isError = tone === 'error';
@@ -100,7 +100,17 @@ export function InlineBanner({ tone = 'error', message, iconName }) {
   return (
     <View style={[bannerStyles.box, { backgroundColor: bg, borderColor: fg }]}>
       <MaterialIcons name={icon} size={20} color={fg} />
-      <Text style={[bannerStyles.text, { color: fg, fontFamily: fonts.medium, fontSize: type.label }]}>
+      <Text
+        style={[
+          bannerStyles.text,
+          {
+            color: fg,
+            fontFamily: fonts.medium,
+            fontSize: type.label,
+            lineHeight: getLineHeight(type.label, language),
+          },
+        ]}
+      >
         {message}
       </Text>
     </View>

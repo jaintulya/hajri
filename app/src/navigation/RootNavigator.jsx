@@ -168,7 +168,7 @@ export function RootNavigator() {
           <AppStack.Screen
             name="WorkerForm"
             component={WorkerFormScreen}
-            options={stackHeaderOptions}
+            options={{ headerShown: false }}
           />
           <AppStack.Screen
             name="WorkerDetail"
@@ -178,10 +178,7 @@ export function RootNavigator() {
           <AppStack.Screen
             name="MarkPaid"
             component={MarkPaidScreen}
-            options={{
-              ...stackHeaderOptions,
-              title: t.markPaid.title,
-            }}
+            options={{ headerShown: false }}
           />
           <AppStack.Screen name="ButtonsPreview" component={ButtonsPreviewScreen} />
         </AppStack.Navigator>

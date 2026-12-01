@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Linking, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { COLORS, RADII, SPACING, TYPE } from '../theme';
+import { COLORS, RADII, SHADOW, SPACING, TYPE, getLineHeight } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { PrimaryButton } from './PrimaryButton';
 import { SheetHeader } from './LedgerUI';
@@ -10,7 +10,7 @@ import { InlineBanner } from './ScreenContainer';
  * Displays a copyable salary slip preview sheet (primarily for web desktop where native Share is absent).
  */
 export function SlipPreviewModal({ visible, text, workerMobile, onClose }) {
-  const { t, fonts, type } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
@@ -36,7 +36,7 @@ export function SlipPreviewModal({ visible, text, workerMobile, onClose }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.card}>
+        <View style={[styles.card, SHADOW.receipt]}>
           <SheetHeader title={t.salarySlip.header} onClose={onClose} />
 
           {copied ? (
@@ -46,7 +46,16 @@ export function SlipPreviewModal({ visible, text, workerMobile, onClose }) {
           ) : null}
 
           <ScrollView style={styles.slipBox}>
-            <Text style={[styles.slipText, { fontFamily: fonts.regular, fontSize: type.label }]}>
+            <Text
+              style={[
+                styles.slipText,
+                {
+                  fontFamily: fonts.regular,
+                  fontSize: type.label,
+                  lineHeight: getLineHeight(type.label, language),
+                },
+              ]}
+            >
               {text}
             </Text>
           </ScrollView>
@@ -73,7 +82,7 @@ export function SlipPreviewModal({ visible, text, workerMobile, onClose }) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(31, 36, 33, 0.5)',
+    backgroundColor: COLORS.backdrop,
     alignItems: 'center',
     justifyContent: 'center',
     padding: SPACING.md,
@@ -83,18 +92,16 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     maxHeight: '85%',
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    padding: SPACING.md,
+    borderRadius: RADII.lg,
+    padding: SPACING.md + 4,
   },
   bannerGap: {
     marginBottom: SPACING.sm,
   },
   slipBox: {
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.slipBg,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderStrong,
     borderRadius: RADII.md,
     padding: SPACING.md,
     marginBottom: SPACING.md,
