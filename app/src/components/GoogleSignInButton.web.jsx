@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
@@ -44,9 +44,8 @@ function GoogleButtonView({ label, onPress, disabled, loading }) {
   );
 }
 
-function ConfiguredGoogleButton({
+function ConfiguredWebGoogleButton({
   webClientId,
-  androidClientId,
   disabled,
   onBusyChange,
   onError,
@@ -57,12 +56,10 @@ function ConfiguredGoogleButton({
   const [busy, setBusy] = useState(false);
 
   const webRedirectUri =
-    Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined;
+    typeof window !== 'undefined' ? window.location.origin : undefined;
 
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
-    webClientId: webClientId || undefined,
-    androidClientId: androidClientId || undefined,
-    iosClientId: webClientId || undefined,
+    webClientId,
     redirectUri: webRedirectUri,
     selectAccount: true,
   });
@@ -152,17 +149,11 @@ function ConfiguredGoogleButton({
 }
 
 /**
- * Renders Google Sign-In button using Expo AuthSession when OAuth client IDs are configured.
+ * Web Chrome implementation using Expo AuthSession Google OAuth.
  */
 export function GoogleSignInButton({ disabled = false, onBusyChange, onError, onSlowChange }) {
   const { t, fonts, type } = useLanguage();
   const webClientId = (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '').trim();
-  const androidClientId = (process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '').trim();
-  const activeClientId = Platform.select({
-    web: webClientId,
-    android: androidClientId,
-    default: webClientId,
-  });
 
   return (
     <View style={styles.wrap}>
@@ -174,10 +165,9 @@ export function GoogleSignInButton({ disabled = false, onBusyChange, onError, on
         <View style={styles.dividerLine} />
       </View>
 
-      {activeClientId ? (
-        <ConfiguredGoogleButton
+      {webClientId ? (
+        <ConfiguredWebGoogleButton
           webClientId={webClientId}
-          androidClientId={androidClientId}
           disabled={disabled}
           onBusyChange={onBusyChange}
           onError={onError}

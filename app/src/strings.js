@@ -60,6 +60,9 @@ const en = {
     googleNotConfigured:
       'Google Sign-In needs a Google OAuth Client ID for this platform (EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID on web or EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID on Android) and GOOGLE_CLIENT_ID on the server.',
     googleFailed: 'Could not complete Google Sign-In. Please try again.',
+    googleApkOnly:
+      'Google Sign-In works in the installed Android APK or Web browser. Use mobile + PIN in Expo Go.',
+    googlePlayServices: 'Google Play Services is required for Google Sign-In on this phone.',
     errors: {
       nameRequired: 'Enter your name.',
       mobileInvalid: 'Enter a valid 10-digit mobile number.',
@@ -452,6 +455,9 @@ const hi = {
     googleNotConfigured:
       'Google साइन-इन के लिए इस प्लेटफॉर्म की Google OAuth Client ID ज़रूरी है (वेब पर EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID या Android पर EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID) और सर्वर पर GOOGLE_CLIENT_ID।',
     googleFailed: 'Google साइन-इन पूरा नहीं हो सका। कृपया फिर से कोशिश करें।',
+    googleApkOnly:
+      'Google साइन-इन इंस्टॉल की गई Android APK या वेब ब्राउज़र में काम करता है। Expo Go में मोबाइल + पिन उपयोग करें।',
+    googlePlayServices: 'इस फ़ोन पर Google साइन-इन के लिए Google Play Services ज़रूरी है।',
     errors: {
       nameRequired: 'अपना नाम लिखें।',
       mobileInvalid: 'सही 10 अंकों का मोबाइल नंबर लिखें।',
@@ -844,6 +850,9 @@ const gu = {
     googleNotConfigured:
       'Google સાઇન-ઇન માટે આ પ્લેટફોર્મનું Google OAuth Client ID જરૂરી છે (વેબ માટે EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID અથવા Android માટે EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID) અને સર્વર પર GOOGLE_CLIENT_ID.',
     googleFailed: 'Google સાઇન-ઇન પૂર્ણ થઈ શક્યું નહીં. કૃપા કરીને ફરી પ્રયાસ કરો.',
+    googleApkOnly:
+      'Google સાઇન-ઇન ઇન્સ્ટોલ કરેલ Android APK અથવા વેબ બ્રાઉઝરમાં ચાલે છે. Expo Go માં મોબાઇલ + પિન વાપરો.',
+    googlePlayServices: 'આ ફોનમાં Google સાઇન-ઇન માટે Google Play Services જરૂરી છે.',
     errors: {
       nameRequired: 'તમારું નામ લખો.',
       mobileInvalid: 'સાચો 10 અંકનો મોબાઇલ નંબર લખો.',

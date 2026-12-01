@@ -29,7 +29,13 @@
     "plugins": [
       "expo-font",
       "expo-secure-store",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.203756509045-ov4c50ft3rai8d6t9t19ap9vejp6enfu"
+        }
+      ]
     ],
     "extra": {
       "eas": {

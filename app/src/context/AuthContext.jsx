@@ -7,6 +7,7 @@ import {
   setUnauthorizedHandler,
 } from '../api/client';
 import { useLanguage } from './LanguageContext';
+import { signOutNativeGoogle } from '../utils/nativeGoogleSignOut';
 
 const TOKEN_STORAGE_KEY = 'hajri_auth_token_v1';
 
@@ -79,6 +80,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Ignore storage delete error
     }
+    await signOutNativeGoogle();
   }, []);
 
   useEffect(() => {
