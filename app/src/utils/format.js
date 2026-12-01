@@ -1,3 +1,4 @@
+import { Linking, Platform } from 'react-native';
 import { getStrings } from '../strings';
 
 const MONTHS_BY_LANG = {
@@ -216,4 +217,82 @@ export function isValidUsername(raw) {
 
 export function isValidPin(raw) {
   return typeof raw === 'string' && /^\d{6}$/.test(raw.trim());
+}
+
+/**
+ * Normalizes any phone string (with +91, 91, 0, spaces, dashes) to a clean 10-digit Indian mobile.
+ */
+export function normalizeIndianPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  if (digits.length > 10) return digits.slice(-10);
+  return '';
+}
+
+/**
+ * Resolves sorted unique weekly-off weekday numbers (0..6) from weeklyOffDays or legacy weeklyOff.
+ */
+export function getWorkerWeeklyOffDays(worker) {
+  if (!worker || typeof worker !== 'object') return [];
+  if (Array.isArray(worker.weeklyOffDays)) {
+    return [...new Set(worker.weeklyOffDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort(
+      (a, b) => a - b
+    );
+  }
+  if (
+    worker.weeklyOff === 0 ||
+    (Number.isInteger(worker.weeklyOff) && worker.weeklyOff >= 0 && worker.weeklyOff <= 6)
+  ) {
+    return [worker.weeklyOff];
+  }
+  return [];
+}
+
+/**
+ * Returns user-facing category text supporting house, business, or other + customCategory.
+ */
+export function formatWorkerCategory(worker, strings) {
+  if (!worker) return '';
+  if (worker.category === 'house') return strings.common.house;
+  if (worker.category === 'business') return strings.common.business;
+  const custom = String(worker.customCategory || '').trim();
+  return custom || strings.common.other;
+}
+
+/**
+ * Opens the device phone dialer pre-filled with the worker's 10-digit number.
+ */
+export async function openPhoneCall(mobile) {
+  const clean = normalizeIndianPhone(mobile);
+  if (!clean) return false;
+  await Linking.openURL(`tel:${clean}`);
+  return true;
+}
+
+/**
+ * Opens WhatsApp directly for the worker's 10-digit Indian phone number (or general share).
+ */
+export async function openWhatsAppChat(mobile, messageText = '') {
+  const clean = normalizeIndianPhone(mobile);
+  const encodedMsg = messageText ? encodeURIComponent(messageText) : '';
+  const query = [];
+  if (clean) query.push(`phone=91${clean}`);
+  if (encodedMsg) query.push(`text=${encodedMsg}`);
+  const waAppUrl = `whatsapp://send${query.length ? `?${query.join('&')}` : ''}`;
+  const waWebUrl = `https://wa.me/${clean ? `91${clean}` : ''}${encodedMsg ? `?text=${encodedMsg}` : ''}`;
+
+  if (Platform.OS === 'web') {
+    await Linking.openURL(waWebUrl);
+    return true;
+  }
+
+  try {
+    await Linking.openURL(waAppUrl);
+    return true;
+  } catch {
+    await Linking.openURL(waWebUrl);
+    return true;
+  }
 }

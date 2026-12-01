@@ -283,6 +283,7 @@ test.describe('Phase 2: Auth & Workers API (MongoDB Atlas integration)', () => {
       token: g1First.data.token,
       body: {
         name: 'Seema',
+        mobile: '9876543299',
         category: 'house',
         role: 'Maid',
         monthlySalary: 6000,
@@ -429,12 +430,27 @@ test.describe('Phase 2: Auth & Workers API (MongoDB Atlas integration)', () => {
     const noTokenList = await apiJson(baseUrl, '/api/workers');
     assert.equal(noTokenList.status, 401);
 
-    // Invalid inputs
+    // Missing mandatory mobile returns 400
+    const missingMobile = await apiJson(baseUrl, '/api/workers', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        name: 'No Mobile',
+        category: 'house',
+        role: 'Cook',
+        monthlySalary: 9000,
+        cycleStartDay: 1,
+        startDate: '2026-11-01',
+      },
+    });
+    assert.equal(missingMobile.status, 400);
+
     const badSalary = await apiJson(baseUrl, '/api/workers', {
       method: 'POST',
       token: tokenA,
       body: {
         name: 'Bad Worker',
+        mobile: '9876500001',
         category: 'house',
         role: 'Cook',
         monthlySalary: 9000.5,
@@ -449,6 +465,7 @@ test.describe('Phase 2: Auth & Workers API (MongoDB Atlas integration)', () => {
       token: tokenA,
       body: {
         name: 'Bad Date',
+        mobile: '9876500002',
         category: 'house',
         role: 'Cook',
         monthlySalary: 9000,
@@ -483,21 +500,48 @@ test.describe('Phase 2: Auth & Workers API (MongoDB Atlas integration)', () => {
       token: tokenA,
       body: {
         name: 'Aman Verma',
+        mobile: '9876543210',
         category: 'business',
         role: 'Shop helper',
         monthlySalary: 12000,
         cycleStartDay: 1,
         startDate: '2026-11-01',
-        weeklyOff: null,
+        weeklyOffDays: [0, 6],
       },
     });
     assert.equal(w2Res.status, 201);
+    assert.deepEqual(w2Res.data.worker.weeklyOffDays, [0, 6]);
+
+    // Other category with customCategory + role
+    const w3Res = await apiJson(baseUrl, '/api/workers', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        name: 'Kiran Tailor',
+        mobile: '9876543211',
+        category: 'other',
+        customCategory: 'Workshop',
+        role: 'Master Cutter',
+        monthlySalary: 14000,
+        cycleStartDay: 1,
+        startDate: '2026-11-01',
+        weeklyOffDays: [],
+      },
+    });
+    assert.equal(w3Res.status, 201);
+    assert.equal(w3Res.data.worker.category, 'other');
+    assert.equal(w3Res.data.worker.customCategory, 'Workshop');
 
     // List + filter
     const listAll = await apiJson(baseUrl, '/api/workers', { token: tokenA });
     assert.equal(listAll.status, 200);
-    assert.equal(listAll.data.workers.length, 2);
+    assert.equal(listAll.data.workers.length, 3);
     assert.equal(listAll.data.workers[0].name, 'Aman Verma');
+
+    const listOther = await apiJson(baseUrl, '/api/workers?category=other', { token: tokenA });
+    assert.equal(listOther.status, 200);
+    assert.equal(listOther.data.workers.length, 1);
+    assert.equal(listOther.data.workers[0].id, w3Res.data.worker.id);
 
     const listHouse = await apiJson(baseUrl, '/api/workers?category=house', { token: tokenA });
     assert.equal(listHouse.status, 200);
@@ -605,5 +649,36 @@ test.describe('Phase 2: Auth & Workers API (MongoDB Atlas integration)', () => {
     const remainingAtt = await Attendance.find({ workerId: w1.id }).lean();
     assert.equal(remainingAtt.length, 1);
     assert.equal(remainingAtt[0].date, '2026-12-10');
+
+    // Rejoin clears leftDate cleanly
+    const rejoinCross = await apiJson(baseUrl, `/api/workers/${w1.id}/rejoin`, {
+      method: 'POST',
+      token: tokenB,
+    });
+    assert.equal(rejoinCross.status, 404);
+
+    const rejoinOk = await apiJson(baseUrl, `/api/workers/${w1.id}/rejoin`, {
+      method: 'POST',
+      token: tokenA,
+    });
+    assert.equal(rejoinOk.status, 200);
+    assert.equal(rejoinOk.data.worker.leftDate, null);
+
+    // Delete worker cascades attendance, entries, settlements and respects ownership
+    const delCross = await apiJson(baseUrl, `/api/workers/${w1.id}`, {
+      method: 'DELETE',
+      token: tokenB,
+    });
+    assert.equal(delCross.status, 404);
+
+    const delOk = await apiJson(baseUrl, `/api/workers/${w1.id}`, {
+      method: 'DELETE',
+      token: tokenA,
+    });
+    assert.equal(delOk.status, 200);
+    assert.equal(delOk.data.deleted, true);
+    assert.equal(await Attendance.countDocuments({ workerId: w1.id }), 0);
+    assert.equal(await Entry.countDocuments({ workerId: w1.id }), 0);
+    assert.equal(await Settlement.countDocuments({ workerId: w1.id }), 0);
   });
 });

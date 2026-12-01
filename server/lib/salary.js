@@ -172,6 +172,23 @@ function buildAttendanceWindowStats(attendance, startDate, endDate) {
   };
 }
 
+function normalizeWeeklyOffDays(worker) {
+  if (!worker || typeof worker !== 'object') return [];
+  if (Array.isArray(worker.weeklyOffDays)) {
+    const valid = worker.weeklyOffDays.filter(
+      (d) => Number.isInteger(d) && d >= 0 && d <= 6
+    );
+    return [...new Set(valid)].sort((a, b) => a - b);
+  }
+  if (
+    worker.weeklyOff === 0 ||
+    (Number.isInteger(worker.weeklyOff) && worker.weeklyOff >= 0 && worker.weeklyOff <= 6)
+  ) {
+    return [worker.weeklyOff];
+  }
+  return [];
+}
+
 /**
  * Rules 1-10: Computes the complete salary breakdown for one worker & cycle.
  */
@@ -201,10 +218,8 @@ function calculateCycleSalary({
     : getCycleForDate(cycleStart, worker.cycleStartDay);
 
   const leftDate = worker.leftDate || null;
-  const weeklyOff =
-    worker.weeklyOff === 0 || (Number.isInteger(worker.weeklyOff) && worker.weeklyOff >= 0 && worker.weeklyOff <= 6)
-      ? worker.weeklyOff
-      : null;
+  const weeklyOffDaysList = normalizeWeeklyOffDays(worker);
+  const weeklyOffSet = new Set(weeklyOffDaysList);
 
   const employed = getEmployedRange({
     cycleStart: cycle.cycleStart,
@@ -242,9 +257,9 @@ function calculateCycleSalary({
   let earnedToDate = 0;
 
   if (employed.employedDays > 0) {
-    if (weeklyOff !== null) {
+    if (weeklyOffSet.size > 0) {
       for (const d of eachDateInRange(employed.employedStart, employed.employedEnd)) {
-        if (dayOfWeek(d) === weeklyOff) {
+        if (weeklyOffSet.has(dayOfWeek(d))) {
           weeklyOffDays += 1;
         }
       }
@@ -262,7 +277,7 @@ function calculateCycleSalary({
       earnedToDate = Math.round((worker.monthlySalary * paidDaysToDate) / cycle.cycleDays);
 
       for (const d of eachDateInRange(employed.employedStart, checkEnd)) {
-        if (!attendanceMap.has(d) && (weeklyOff === null || dayOfWeek(d) !== weeklyOff)) {
+        if (!attendanceMap.has(d) && !weeklyOffSet.has(dayOfWeek(d))) {
           unmarkedDays += 1;
         }
       }
@@ -448,6 +463,7 @@ module.exports = {
   ATTENDANCE_STATUSES,
   ENTRY_TYPES,
   PAYMENT_METHODS,
+  normalizeWeeklyOffDays,
   getCycleStartForAnchor,
   getCycleForAnchor,
   getCycleForDate,

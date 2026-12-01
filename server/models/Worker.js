@@ -36,7 +36,13 @@ const workerSchema = new mongoose.Schema(
     category: {
       type: String,
       required: true,
-      enum: ['house', 'business'],
+      enum: ['house', 'business', 'other'],
+    },
+    customCategory: {
+      type: String,
+      trim: true,
+      maxlength: 40,
+      default: '',
     },
     role: {
       type: String,
@@ -74,6 +80,17 @@ const workerSchema = new mongoose.Schema(
       validate: {
         validator: (v) => v === null || v === undefined || (Number.isInteger(v) && v >= 0 && v <= 6),
         message: 'Weekly off must be 0 to 6 or null.',
+      },
+    },
+    weeklyOffDays: {
+      type: [Number],
+      default: undefined,
+      validate: {
+        validator: (arr) =>
+          arr === undefined ||
+          (Array.isArray(arr) &&
+            arr.every((v) => Number.isInteger(v) && v >= 0 && v <= 6)),
+        message: 'Weekly off days must contain integers from 0 to 6.',
       },
     },
     leftDate: {

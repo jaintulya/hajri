@@ -71,10 +71,17 @@ function validatePin(raw, label = 'PIN') {
 }
 
 function validateCategory(raw) {
-  if (raw !== 'house' && raw !== 'business') {
-    return { ok: false, message: 'Category must be house or business.' };
+  if (raw !== 'house' && raw !== 'business' && raw !== 'other') {
+    return { ok: false, message: 'Category must be house, business, or other.' };
   }
   return { ok: true, value: raw };
+}
+
+function validateCustomCategory(raw, category) {
+  if (category !== 'other') {
+    return { ok: true, value: '' };
+  }
+  return validateText(raw, 'Work type', 40);
 }
 
 function parseWholeInt(raw) {
@@ -115,6 +122,24 @@ function validateWeeklyOff(raw) {
   return { ok: true, value: num };
 }
 
+function validateWeeklyOffDays(raw) {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, message: 'Weekly off days must be an array.' };
+  }
+  const seen = new Set();
+  for (const item of raw) {
+    const num = parseWholeInt(item);
+    if (!Number.isInteger(num) || num < 0 || num > 6) {
+      return { ok: false, message: 'Each weekly off day must be 0 (Sunday) to 6 (Saturday).' };
+    }
+    seen.add(num);
+  }
+  return { ok: true, value: [...seen].sort((a, b) => a - b) };
+}
+
 function validateDateString(raw, label = 'Date') {
   if (!isValidYMD(raw)) {
     return { ok: false, message: `${label} must be a valid YYYY-MM-DD date.` };
@@ -133,7 +158,7 @@ function validateWorkerPayload(body, existingWorker = null) {
   const fields = {};
   const rules = [
     ['name', () => validateText(body.name, 'Worker name', 80)],
-    ['mobile', () => validateMobile(body.mobile, { required: false })],
+    ['mobile', () => validateMobile(body.mobile, { required: true })],
     ['category', () => validateCategory(body.category)],
     ['role', () => validateText(body.role, 'Role', 50)],
     ['monthlySalary', () => validateWholeRupees(body.monthlySalary, 'Monthly salary')],
@@ -149,12 +174,38 @@ function validateWorkerPayload(body, existingWorker = null) {
     }
   }
 
-  if (body.weeklyOff !== undefined) {
+  const nextCategory =
+    fields.category !== undefined
+      ? fields.category
+      : existingWorker
+        ? existingWorker.category
+        : null;
+
+  if (nextCategory === 'other') {
+    if (body.customCategory !== undefined) {
+      const ccCheck = validateCustomCategory(body.customCategory, 'other');
+      if (!ccCheck.ok) return ccCheck;
+      fields.customCategory = ccCheck.value;
+    } else if (!existingWorker || !existingWorker.customCategory) {
+      return { ok: false, message: 'Work type is required when category is other.' };
+    }
+  } else if (fields.category !== undefined || body.customCategory !== undefined) {
+    fields.customCategory = '';
+  }
+
+  if (body.weeklyOffDays !== undefined) {
+    const check = validateWeeklyOffDays(body.weeklyOffDays);
+    if (!check.ok) return check;
+    fields.weeklyOffDays = check.value;
+    fields.weeklyOff = check.value.length > 0 ? check.value[0] : null;
+  } else if (body.weeklyOff !== undefined) {
     const check = validateWeeklyOff(body.weeklyOff);
     if (!check.ok) return check;
     fields.weeklyOff = check.value;
+    fields.weeklyOffDays = check.value === null ? [] : [check.value];
   } else if (!existingWorker) {
     fields.weeklyOff = null;
+    fields.weeklyOffDays = [];
   }
 
   return { ok: true, fields };
@@ -168,9 +219,11 @@ module.exports = {
   validateMobile,
   validatePin,
   validateCategory,
+  validateCustomCategory,
   validateWholeRupees,
   validateCycleStartDay,
   validateWeeklyOff,
+  validateWeeklyOffDays,
   validateDateString,
   validateWorkerPayload,
 };

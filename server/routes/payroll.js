@@ -1,5 +1,6 @@
 const express = require('express');
 const mongoose = require('mongoose');
+const Worker = require('../models/Worker');
 const Attendance = require('../models/Attendance');
 const Entry = require('../models/Entry');
 const Settlement = require('../models/Settlement');
@@ -14,6 +15,7 @@ const {
   getNextCycle,
   getOldestUnpaidCycle,
   getPreviousCycle,
+  normalizeWeeklyOffDays,
   validateEntryDate,
 } = require('../lib/salary');
 const { serializeEntry, serializeSettlement, serializeWorker } = require('../lib/serializers');
@@ -95,7 +97,7 @@ workerPayrollRouter.get(
     const summary = settlementForCycle ? settlementForCycle.breakdown : liveSummary;
 
     const attendanceMap = new Map(attendanceRows.map((a) => [a.date, a.status]));
-    const weeklyOff = worker.weeklyOff === undefined ? null : worker.weeklyOff;
+    const weeklyOffSet = new Set(normalizeWeeklyOffDays(worker));
 
     const days = eachDateInRange(cycle.cycleStart, cycle.cycleEnd).map((d) => {
       const dow = dayOfWeek(d);
@@ -107,7 +109,7 @@ workerPayrollRouter.get(
       return {
         date: d,
         dayOfWeek: dow,
-        isWeeklyOff: weeklyOff !== null && dow === weeklyOff,
+        isWeeklyOff: weeklyOffSet.has(dow),
         isEmployed,
         isFuture: d > today,
         status: attendanceMap.get(d) || null,
@@ -374,6 +376,38 @@ entriesRouter.delete(
 
 const settlementsRouter = express.Router();
 settlementsRouter.use(requireAuth);
+
+settlementsRouter.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const [settlements, workers] = await Promise.all([
+      Settlement.find({ ownerId: req.userId })
+        .sort({ paidOn: -1, cycleStart: -1, createdAt: -1 })
+        .lean(),
+      Worker.find({ ownerId: req.userId })
+        .select('name role category customCategory mobile')
+        .lean(),
+    ]);
+
+    const workerMap = new Map(workers.map((w) => [String(w._id), w]));
+    const latestCycleByWorker = new Map();
+    for (const s of settlements) {
+      const wId = String(s.workerId);
+      const prev = latestCycleByWorker.get(wId);
+      if (!prev || s.cycleStart > prev) {
+        latestCycleByWorker.set(wId, s.cycleStart);
+      }
+    }
+
+    return res.json({
+      settlements: settlements.map((s) => {
+        const wId = String(s.workerId);
+        const canReopen = latestCycleByWorker.get(wId) === s.cycleStart;
+        return serializeSettlement(s, canReopen, workerMap.get(wId) || null);
+      }),
+    });
+  })
+);
 
 settlementsRouter.delete(
   '/:id',

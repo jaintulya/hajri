@@ -2,12 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
-  Linking,
   Platform,
   Pressable,
   RefreshControl,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -21,7 +19,15 @@ import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { formatTemplate } from '../strings';
-import { formatDateShort, formatPerDayRate, formatRupees } from '../utils/format';
+import {
+  formatDateShort,
+  formatPerDayRate,
+  formatRupees,
+  formatWorkerCategory,
+  getWorkerWeeklyOffDays,
+  openPhoneCall,
+  openWhatsAppChat,
+} from '../utils/format';
 import { buildSalarySlipText } from '../utils/salarySlip';
 import { triggerLightHaptic, useReduceMotion } from '../utils/feedback';
 import { COLORS, RADII, SHADOW, TABULAR_NUMS, TOUCH, getLineHeight } from '../theme';
@@ -90,14 +96,20 @@ function DashedReceiptDivider({ width }) {
 }
 
 export function WorkerDetailScreen({ navigation, route }) {
-  const { workerId } = route.params;
+  const { workerId, initialCycleStart = null } = route.params;
   const { t, fonts, language, type } = useLanguage();
   const { showConfirm } = useConfirm();
   const { width: winWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
 
-  const [cycleDate, setCycleDate] = useState(null);
+  const [cycleDate, setCycleDate] = useState(initialCycleStart);
+
+  useEffect(() => {
+    if (route.params?.initialCycleStart) {
+      setCycleDate(route.params.initialCycleStart);
+    }
+  }, [route.params?.initialCycleStart]);
   const [cycleData, setCycleData] = useState(null);
   const [settlements, setSettlements] = useState([]);
   const hasLoadedRef = useRef(false);
@@ -324,42 +336,30 @@ export function WorkerDetailScreen({ navigation, route }) {
     });
   }
 
-  async function handleShareSlip() {
+  function handleShareSlip() {
     if (!cycleData) return;
-    if (Platform.OS === 'web') {
-      setSlipModalVisible(true);
-      return;
-    }
-    try {
-      await Share.share({
-        message: buildCurrentSlip(),
-        title: t.salarySlip.header,
-      });
-    } catch {
-      setSlipModalVisible(true);
-    }
+    setSlipModalVisible(true);
   }
 
   async function handleWhatsAppSlip() {
     if (!cycleData || !cycleData.worker.mobile) return;
-    const msg = encodeURIComponent(buildCurrentSlip());
-    const url = `https://wa.me/91${cycleData.worker.mobile}?text=${msg}`;
     try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        await handleShareSlip();
+      const opened = await openWhatsAppChat(cycleData.worker.mobile, buildCurrentSlip());
+      if (!opened) {
+        setSlipModalVisible(true);
       }
     } catch {
-      await handleShareSlip();
+      setSlipModalVisible(true);
     }
   }
 
   async function handleCallWorker() {
     if (!cycleData || !cycleData.worker.mobile) return;
     try {
-      await Linking.openURL(`tel:${cycleData.worker.mobile}`);
+      const opened = await openPhoneCall(cycleData.worker.mobile);
+      if (!opened) {
+        setActionError(t.workerForm.errors.mobileInvalid);
+      }
     } catch {
       setActionError(t.common.unexpectedError);
     }
@@ -457,6 +457,68 @@ export function WorkerDetailScreen({ navigation, route }) {
             } catch (err) {
               setActionError(err && err.message ? err.message : t.common.unexpectedError);
             } finally {
+              setBusyAction(false);
+            }
+          },
+        },
+      ],
+    });
+  }
+
+  function confirmRejoinWorker() {
+    if (!cycleData || busyAction) return;
+    const targetWorker = cycleData.worker;
+    showConfirm({
+      title: formatTemplate(t.workerForm.rejoinConfirmTitle, { name: targetWorker.name }),
+      message: t.workerForm.rejoinConfirmBody,
+      buttons: [
+        { text: t.common.cancel, style: 'cancel' },
+        {
+          text: t.workerForm.rejoinConfirmAction,
+          onPress: async () => {
+            setBusyAction(true);
+            setActionError('');
+            try {
+              await apiFetch(`/api/workers/${workerId}/rejoin`, {
+                method: 'POST',
+                language,
+                onSlowChange: setSlowRequest,
+              });
+              await loadData(cycleData.cycle.cycleStart, { silent: true });
+            } catch (err) {
+              setActionError(err && err.message ? err.message : t.common.unexpectedError);
+            } finally {
+              setBusyAction(false);
+            }
+          },
+        },
+      ],
+    });
+  }
+
+  function confirmDeleteWorker() {
+    if (!cycleData || busyAction) return;
+    const targetWorker = cycleData.worker;
+    showConfirm({
+      title: t.workerForm.deleteWorkerTitle,
+      message: formatTemplate(t.workerForm.deleteWorkerBody, { name: targetWorker.name }),
+      buttons: [
+        { text: t.common.cancel, style: 'cancel' },
+        {
+          text: t.common.delete,
+          style: 'destructive',
+          onPress: async () => {
+            setBusyAction(true);
+            setActionError('');
+            try {
+              await apiFetch(`/api/workers/${workerId}`, {
+                method: 'DELETE',
+                language,
+                onSlowChange: setSlowRequest,
+              });
+              navigation.goBack();
+            } catch (err) {
+              setActionError(err && err.message ? err.message : t.common.unexpectedError);
               setBusyAction(false);
             }
           },
@@ -584,8 +646,14 @@ export function WorkerDetailScreen({ navigation, route }) {
     ],
   };
 
+  const weeklyOffDays = getWorkerWeeklyOffDays(worker);
+  const weeklyOffLabelText =
+    weeklyOffDays.length === 1
+      ? t.daysFull[weeklyOffDays[0]]
+      : weeklyOffDays.map((d) => t.daysShort[d]).join(', ');
+
   const hasHeaderMeta =
-    (worker.weeklyOff !== null && worker.weeklyOff !== undefined) ||
+    weeklyOffDays.length > 0 ||
     Boolean(worker.leftDate) ||
     Boolean(worker.mobile);
 
@@ -643,7 +711,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                   color: COLORS.textOnBlueMuted,
                 }}
               >
-                {worker.role} • {worker.category === 'house' ? t.common.house : t.common.business}
+                {worker.role} • {formatWorkerCategory(worker, t)}
               </Text>
             </View>
 
@@ -657,7 +725,7 @@ export function WorkerDetailScreen({ navigation, route }) {
           {/* Optional Worker Info & Contact Actions */}
           {hasHeaderMeta ? (
             <View style={styles.headerMetaWrap}>
-              {worker.weeklyOff !== null && worker.weeklyOff !== undefined ? (
+              {weeklyOffDays.length > 0 ? (
                 <View style={styles.headerInfoChip}>
                   <MaterialIcons name="weekend" size={15} color={COLORS.textOnBlueMuted} />
                   <Text
@@ -669,7 +737,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                     }}
                   >
                     {formatTemplate(t.workers.weeklyOffValue, {
-                      day: t.daysFull[worker.weeklyOff],
+                      day: weeklyOffLabelText,
                     })}
                   </Text>
                 </View>
@@ -1423,7 +1491,7 @@ export function WorkerDetailScreen({ navigation, route }) {
               >
                 {t.workerDetail.calendarHeading}
               </Text>
-              {worker.weeklyOff !== null && worker.weeklyOff !== undefined ? (
+              {weeklyOffDays.length > 0 ? (
                 <Text
                   style={{
                     fontFamily: fonts.medium,
@@ -1433,7 +1501,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                   }}
                 >
                   {formatTemplate(t.workers.weeklyOffValue, {
-                    day: t.daysFull[worker.weeklyOff],
+                    day: weeklyOffLabelText,
                   })}
                 </Text>
               ) : null}
@@ -1882,6 +1950,49 @@ export function WorkerDetailScreen({ navigation, route }) {
               })
             )}
           </View>
+
+          {worker.leftDate ? (
+            <View style={[styles.sectionCard, SHADOW.card, styles.rejoinSectionCard]}>
+              <Text
+                style={{
+                  fontFamily: fonts.extraBold,
+                  fontSize: type.title,
+                  lineHeight: getLineHeight(type.title, language),
+                  color: COLORS.present,
+                }}
+              >
+                {t.workerForm.rejoinTitle}
+              </Text>
+              <Text
+                style={{
+                  marginTop: 4,
+                  fontFamily: fonts.regular,
+                  fontSize: type.small,
+                  lineHeight: getLineHeight(type.small, language),
+                  color: COLORS.secondaryInk,
+                }}
+              >
+                {t.workerForm.rejoinHelp}
+              </Text>
+              <PrimaryButton
+                label={t.workerForm.rejoinButton}
+                onPress={confirmRejoinWorker}
+                disabled={busyAction}
+                icon="person-add"
+                style={styles.rejoinBtnGap}
+              />
+            </View>
+          ) : null}
+
+          <View style={[styles.sectionCard, SHADOW.card, styles.deleteSectionCard]}>
+            <PrimaryButton
+              label={t.workerDetail.deleteWorkerButton}
+              onPress={confirmDeleteWorker}
+              variant="danger"
+              disabled={busyAction}
+              icon="delete-outline"
+            />
+          </View>
         </Animated.View>
       </ScrollView>
 
@@ -1949,7 +2060,7 @@ export function WorkerDetailScreen({ navigation, route }) {
         visible={Boolean(entryModalType)}
         entryType={entryModalType || 'advance'}
         allowTypeSwitch
-        subtitle={`${worker.name} • ${worker.role}`}
+        subtitle={`${worker.name} • ${worker.role} (${formatWorkerCategory(worker, t)})`}
         defaultDate={defaultEntryDate}
         minDate={summary.employedStart || cycle.cycleStart}
         maxDate={summary.employedEnd || cycle.cycleEnd}
@@ -1974,7 +2085,11 @@ export function WorkerDetailScreen({ navigation, route }) {
       <SlipPreviewModal
         visible={slipModalVisible}
         text={slipModalVisible ? buildCurrentSlip() : ''}
-        workerMobile={worker.mobile}
+        worker={worker}
+        cycle={cycle}
+        summary={summary}
+        isPaid={isPaid}
+        settlement={settlement}
         onClose={() => setSlipModalVisible(false)}
       />
     </SafeAreaView>
@@ -2374,5 +2489,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  rejoinSectionCard: {
+    borderWidth: 1,
+    borderColor: COLORS.present,
+    backgroundColor: COLORS.presentTint,
+  },
+  rejoinBtnGap: {
+    marginTop: 12,
+  },
+  deleteSectionCard: {
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
   },
 });

@@ -296,3 +296,22 @@ test('UTC date arithmetic and Asia/Kolkata today resolution avoid local DST/offs
   // 2026-11-30T20:00:00Z is already 2026-12-01 01:30 AM in Asia/Kolkata
   assert.equal(getTodayKolkata(new Date('2026-11-30T20:00:00Z')), '2026-12-01');
 });
+
+test('Multi-day weeklyOffDays excludes all chosen weekdays from weeklyOffDays count and unmarkedDays', () => {
+  const twoOffWorker = {
+    startDate: '2026-11-01',
+    cycleStartDay: 1,
+    monthlySalary: 9000,
+    weeklyOffDays: [0, 6], // Sunday + Saturday
+  };
+  const summary = calculateCycleSalary({
+    worker: twoOffWorker,
+    cycleStart: '2026-11-01',
+    attendance: [],
+    entries: [],
+    today: '2026-11-08',
+  });
+  // Nov 1 (Sun), Nov 7 (Sat), Nov 8 (Sun) = 3 weekly off days out of Nov 1..8 (8 days) -> 5 unmarked days
+  assert.equal(summary.unmarkedDays, 5);
+  assert.equal(summary.weeklyOffDays, 9); // Nov 2026 has 5 Sundays + 4 Saturdays = 9
+});

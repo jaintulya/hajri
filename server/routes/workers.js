@@ -183,4 +183,43 @@ router.post(
   })
 );
 
+router.post(
+  '/:id/rejoin',
+  asyncHandler(async (req, res) => {
+    const worker = await findOwnedWorker(req.params.id, req.userId);
+    const paidDocs = await Settlement.find({
+      ownerId: req.userId,
+      workerId: worker._id,
+    })
+      .select('cycleStart')
+      .lean();
+    const paidCycleStarts = paidDocs.map((s) => s.cycleStart);
+
+    worker.leftDate = null;
+    await worker.save();
+
+    return res.json({
+      worker: serializeWorker(worker, paidCycleStarts),
+    });
+  })
+);
+
+router.delete(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const worker = await findOwnedWorker(req.params.id, req.userId);
+    await Promise.all([
+      Attendance.deleteMany({ ownerId: req.userId, workerId: worker._id }),
+      Entry.deleteMany({ ownerId: req.userId, workerId: worker._id }),
+      Settlement.deleteMany({ ownerId: req.userId, workerId: worker._id }),
+      Worker.deleteOne({ _id: worker._id, ownerId: req.userId }),
+    ]);
+
+    return res.json({
+      deleted: true,
+      id: String(worker._id),
+    });
+  })
+);
+
 module.exports = router;

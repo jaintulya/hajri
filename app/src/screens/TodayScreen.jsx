@@ -17,10 +17,13 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import Svg, { Circle, G } from 'react-native-svg';
 import { apiFetch } from '../api/client';
+import { useConfirm } from '../context/ConfirmContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import {
   addDaysYMD,
+  formatDateShort,
+  formatWorkerCategory,
   getDateHeroParts,
   getTodayKolkataLocal,
 } from '../utils/format';
@@ -337,10 +340,19 @@ const WorkerTodayCard = React.memo(function WorkerTodayCard({
   }
 
   const isHouse = worker.category === 'house';
-  const avatarBg = isHouse ? COLORS.absentTint : COLORS.paidLeaveTint;
-  const avatarInk = isHouse ? COLORS.absent : COLORS.primary;
+  const isBusiness = worker.category === 'business';
+  const avatarBg = isHouse
+    ? COLORS.absentTint
+    : isBusiness
+      ? COLORS.paidLeaveTint
+      : COLORS.holidayTint;
+  const avatarInk = isHouse
+    ? COLORS.absent
+    : isBusiness
+      ? COLORS.primary
+      : COLORS.holiday;
   const initial = (worker.name || '?').trim().slice(0, 1).toUpperCase();
-  const categoryWord = isHouse ? t.common.house : t.common.business;
+  const categoryWord = formatWorkerCategory(worker, t);
   const nameSize = type.workerName;
   const roleSize = type.small;
   const tagSize = Math.max(12, type.micro);
@@ -481,6 +493,7 @@ const WorkerTodayCard = React.memo(function WorkerTodayCard({
 
 export function TodayScreen({ navigation }) {
   const { t, fonts, language, type } = useLanguage();
+  const { showConfirm } = useConfirm();
   const { width: winWidth } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
 
@@ -496,7 +509,7 @@ export function TodayScreen({ navigation }) {
   const [actionError, setActionError] = useState('');
   const [slowRequest, setSlowRequest] = useState(false);
 
-  const [filter, setFilter] = useState('all'); // all | house | business
+  const [filter, setFilter] = useState('all'); // all | house | business | other
   const [search, setSearch] = useState('');
   const [pendingWorkerIds, setPendingWorkerIds] = useState({});
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
@@ -544,7 +557,7 @@ export function TodayScreen({ navigation }) {
     undoTimerRef.current = setTimeout(() => {
       setUndoState(null);
       undoTimerRef.current = null;
-    }, 6500);
+    }, 2500);
   }, []);
 
   useEffect(() => {
@@ -599,11 +612,13 @@ export function TodayScreen({ navigation }) {
   const categoryCounts = useMemo(() => {
     let house = 0;
     let business = 0;
+    let other = 0;
     for (const w of workers) {
       if (w.category === 'house') house += 1;
       else if (w.category === 'business') business += 1;
+      else if (w.category === 'other') other += 1;
     }
-    return { all: workers.length, house, business };
+    return { all: workers.length, house, business, other };
   }, [workers]);
 
   const categoryWorkers = useMemo(() => {
@@ -617,7 +632,8 @@ export function TodayScreen({ navigation }) {
     return categoryWorkers.filter(
       (w) =>
         w.name.toLowerCase().includes(q) ||
-        w.role.toLowerCase().includes(q)
+        w.role.toLowerCase().includes(q) ||
+        (w.customCategory || '').toLowerCase().includes(q)
     );
   }, [categoryWorkers, search]);
 
@@ -803,6 +819,87 @@ export function TodayScreen({ navigation }) {
     }
   }
 
+  function handleBulkMarkAll(targetStatus) {
+    if (bulkSubmitting || undoSubmitting || isFuture) return;
+    const unlocked = visibleWorkers.filter((w) => !w.isLocked);
+    if (unlocked.length === 0) {
+      showUndo({ label: t.today.bulkNothingToMark, infoOnly: true });
+      return;
+    }
+
+    const targets = unlocked.filter((w) => w.status !== targetStatus);
+    if (targets.length === 0) {
+      showUndo({ label: t.today.bulkNothingToMark, infoOnly: true });
+      return;
+    }
+
+    const dateLabel = formatDateShort(selectedDate, { language });
+    const isAbsent = targetStatus === 'absent';
+    const title = formatTemplate(
+      isAbsent ? t.today.absentAllConfirmTitle : t.today.presentAllConfirmTitle,
+      { count: targets.length }
+    );
+    const message = formatTemplate(
+      isAbsent ? t.today.absentAllConfirmBody : t.today.presentAllConfirmBody,
+      { count: targets.length, date: dateLabel }
+    );
+    const actionLabel = isAbsent ? t.today.absentAll : t.today.presentAll;
+
+    showConfirm({
+      title,
+      message,
+      buttons: [
+        { text: t.common.cancel, style: 'cancel' },
+        {
+          text: actionLabel,
+          style: isAbsent ? 'destructive' : 'default',
+          onPress: async () => {
+            if (bulkSubmitting || undoSubmitting) return;
+            setActionError('');
+            setBulkSubmitting(true);
+            const prevSnapshot = workers;
+            const targetIds = targets.map((w) => w.id);
+
+            setWorkers((prev) =>
+              prev.map((w) => (targetIds.includes(w.id) ? { ...w, status: targetStatus } : w))
+            );
+
+            try {
+              const res = await apiFetch('/api/attendance/bulk', {
+                method: 'POST',
+                language,
+                onSlowChange: setSlowRequest,
+                body: {
+                  date: selectedDate,
+                  status: targetStatus,
+                  workerIds: targetIds,
+                  overwrite: true,
+                  skipWeeklyOff: false,
+                },
+              });
+              if (res && Array.isArray(res.previous) && res.previous.length > 0) {
+                showUndo({
+                  label: formatTemplate(t.today.undoBulk, {
+                    count: res.updatedCount,
+                    status: t.statuses[targetStatus],
+                  }),
+                  changes: res.previous,
+                  date: selectedDate,
+                });
+              }
+            } catch (err) {
+              setWorkers(prevSnapshot);
+              clearUndo();
+              setActionError(err && err.message ? err.message : t.common.unexpectedError);
+            } finally {
+              setBulkSubmitting(false);
+            }
+          },
+        },
+      ],
+    });
+  }
+
   async function handleSaveQuickMoney({ type: entryType, amount, date, note }) {
     if (!moneyWorker || moneySubmitting) return;
     setMoneySubmitting(true);
@@ -934,6 +1031,14 @@ export function TodayScreen({ navigation }) {
                 key: 'business',
                 label: formatTemplate(t.today.filterBusinessCount, { count: categoryCounts.business }),
               },
+              ...(categoryCounts.other > 0 || filter === 'other'
+                ? [
+                    {
+                      key: 'other',
+                      label: formatTemplate(t.today.filterOtherCount, { count: categoryCounts.other }),
+                    },
+                  ]
+                : []),
             ]}
           />
 
@@ -1009,6 +1114,76 @@ export function TodayScreen({ navigation }) {
                   }}
                 >
                   {t.today.giveHoliday}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  handleBulkMarkAll('present');
+                }}
+                disabled={
+                  bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
+                }
+                accessibilityRole="button"
+                accessibilityLabel={t.today.presentAll}
+                style={({ pressed }) => [
+                  styles.presentAllPill,
+                  {
+                    opacity:
+                      bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
+                        ? 0.45
+                        : pressed
+                          ? 0.8
+                          : 1,
+                  },
+                ]}
+              >
+                <MaterialIcons name="check-circle" size={18} color={COLORS.present} />
+                <Text
+                  style={{
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: COLORS.present,
+                  }}
+                >
+                  {t.today.presentAll}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  handleBulkMarkAll('absent');
+                }}
+                disabled={
+                  bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
+                }
+                accessibilityRole="button"
+                accessibilityLabel={t.today.absentAll}
+                style={({ pressed }) => [
+                  styles.absentAllPill,
+                  {
+                    opacity:
+                      bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
+                        ? 0.45
+                        : pressed
+                          ? 0.8
+                          : 1,
+                  },
+                ]}
+              >
+                <MaterialIcons name="cancel" size={18} color={COLORS.absent} />
+                <Text
+                  style={{
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: COLORS.absent,
+                  }}
+                >
+                  {t.today.absentAll}
                 </Text>
               </Pressable>
 
@@ -1564,6 +1739,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.outlineBorder,
     backgroundColor: COLORS.surface,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  presentAllPill: {
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.present,
+    backgroundColor: COLORS.presentTint,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  absentAllPill: {
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.absent,
+    backgroundColor: COLORS.absentTint,
     paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',

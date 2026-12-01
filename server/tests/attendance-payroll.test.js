@@ -56,6 +56,7 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
       token,
       body: {
         name: 'Asha',
+        mobile: '9876543101',
         category: 'house',
         role: 'Maid',
         monthlySalary: 9000,
@@ -69,6 +70,7 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
       token,
       body: {
         name: 'Babu',
+        mobile: '9876543102',
         category: 'business',
         role: 'Helper',
         monthlySalary: 12000,
@@ -82,6 +84,7 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
       token,
       body: {
         name: 'Chaman',
+        mobile: '9876543103',
         category: 'business',
         role: 'Delivery',
         monthlySalary: 10000,
@@ -204,6 +207,7 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
       token,
       body: {
         name: 'Dinesh',
+        mobile: '9876543104',
         category: 'business',
         role: 'Labourer',
         monthlySalary: 10000,
@@ -323,6 +327,12 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
     assert.equal(stlList.data.settlements[1].id, stlOctId);
     assert.equal(stlList.data.settlements[1].canReopen, false);
 
+    // Owner-wide GET /api/settlements includes worker metadata
+    const allSettlements = await apiJson(baseUrl, '/api/settlements', { token });
+    assert.equal(allSettlements.status, 200);
+    assert.equal(allSettlements.data.settlements.length, 2);
+    assert.equal(allSettlements.data.settlements[0].worker.name, 'Dinesh');
+
     // Reopening non-latest Oct fails with 409
     const reopenNonLatest = await apiJson(baseUrl, `/api/settlements/${stlOctId}`, {
       method: 'DELETE',
@@ -360,6 +370,7 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
       token,
       body: {
         name: 'Gopal Temp',
+        mobile: '9876543105',
         category: 'business',
         role: 'Helper',
         monthlySalary: 15000,
@@ -412,6 +423,7 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
       token: tokenA,
       body: {
         name: 'Alpha Worker',
+        mobile: '9876543106',
         category: 'house',
         role: 'Cook',
         monthlySalary: 9000,
@@ -489,6 +501,11 @@ test.describe('Phase 3: Attendance, Entries, Cycle Summary, Settlements & Owners
       assert.equal(res.status, 404);
       assert.ok(res.data.message);
     }
+
+    // Owner B cannot see Owner A's settlements in owner-wide /api/settlements
+    const stlListB = await apiJson(baseUrl, '/api/settlements', { token: tokenB });
+    assert.equal(stlListB.status, 200);
+    assert.equal(stlListB.data.settlements.length, 0);
 
     // Confirm Owner A's records are completely intact
     assert.ok(await Entry.findById(entryAId));

@@ -7,6 +7,7 @@ const { dayOfWeek, getTodayKolkata } = require('../lib/dates');
 const {
   ATTENDANCE_STATUSES,
   getCycleForDate,
+  normalizeWeeklyOffDays,
   validateAttendanceMark,
 } = require('../lib/salary');
 const {
@@ -74,7 +75,8 @@ todayRouter.get(
     const items = workers.map((w) => {
       const wIdStr = String(w._id);
       const status = attMap.get(wIdStr) || null;
-      const isWeeklyOff = w.weeklyOff !== null && w.weeklyOff !== undefined && w.weeklyOff === dow;
+      const weeklyOffDays = normalizeWeeklyOffDays(w);
+      const isWeeklyOff = weeklyOffDays.includes(dow);
       const cycle = getCycleForDate(targetDate, w.cycleStartDay);
       const paidCycles = paidMap.get(wIdStr) || [];
       const isLocked = paidCycles.includes(cycle.cycleStart);
@@ -87,9 +89,11 @@ todayRouter.get(
         id: wIdStr,
         name: w.name,
         category: w.category,
+        customCategory: w.category === 'other' ? w.customCategory || '' : '',
         role: w.role,
         monthlySalary: w.monthlySalary,
-        weeklyOff: w.weeklyOff === undefined ? null : w.weeklyOff,
+        weeklyOff: weeklyOffDays.length > 0 ? weeklyOffDays[0] : null,
+        weeklyOffDays,
         isWeeklyOff,
         startDate: w.startDate,
         leftDate: w.leftDate || null,
@@ -275,7 +279,7 @@ attendanceRouter.post(
       const paidCycles = paidMap.get(wIdStr) || [];
       if (paidCycles.includes(cycle.cycleStart)) continue;
 
-      const isWeeklyOff = w.weeklyOff !== null && w.weeklyOff !== undefined && w.weeklyOff === dow;
+      const isWeeklyOff = normalizeWeeklyOffDays(w).includes(dow);
       if (skipWeeklyOff && isWeeklyOff) continue;
 
       const prevStatus = existingMap.has(wIdStr) ? existingMap.get(wIdStr) : null;

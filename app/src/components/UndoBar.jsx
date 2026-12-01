@@ -5,7 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { triggerLightHaptic } from '../utils/feedback';
 
 /**
- * Dark #101A2E floating undo bar with marigold Undo button (reference 6.5s confirmation banner).
+ * Dark #101A2E floating undo bar with marigold Undo button (2.5s auto-dismiss banner).
  */
 export function UndoBar({
   message,

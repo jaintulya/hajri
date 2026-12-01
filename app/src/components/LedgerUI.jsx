@@ -30,7 +30,9 @@ export function AvatarBadge({ name, category = 'house', status = null, size = 42
   let palette =
     category === 'business'
       ? { bg: COLORS.halfTint, border: '#DFC59B', text: COLORS.half }
-      : { bg: COLORS.primaryTint, border: '#B9CEDD', text: COLORS.primary };
+      : category === 'other'
+        ? { bg: COLORS.holidayTint, border: '#B9CEDD', text: COLORS.holiday }
+        : { bg: COLORS.primaryTint, border: '#B9CEDD', text: COLORS.primary };
 
   if (isLeft) {
     palette = { bg: COLORS.rowAlt, border: COLORS.borderStrong, text: COLORS.secondaryInk };

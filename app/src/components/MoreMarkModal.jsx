@@ -4,6 +4,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
+import { formatWorkerCategory } from '../utils/format';
 import { SheetHeader } from './LedgerUI';
 
 export function MoreMarkModal({
@@ -28,7 +29,7 @@ export function MoreMarkModal({
         <Pressable style={styles.sheet} onPress={() => {}}>
           <SheetHeader
             title={formatTemplate(t.today.moreTitle, { name: worker.name })}
-            subtitle={`${worker.role} • ${worker.category === 'house' ? t.common.house : t.common.business}`}
+            subtitle={`${worker.role} • ${formatWorkerCategory(worker, t)}`}
             onClose={onClose}
           />
 

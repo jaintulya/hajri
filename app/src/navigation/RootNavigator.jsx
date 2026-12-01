@@ -14,6 +14,7 @@ import { LoginScreen } from '../screens/LoginScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { TodayScreen } from '../screens/TodayScreen';
 import { WorkersScreen } from '../screens/WorkersScreen';
+import { PaymentHistoryScreen } from '../screens/PaymentHistoryScreen';
 import { WorkerFormScreen } from '../screens/WorkerFormScreen';
 import { WorkerDetailScreen } from '../screens/WorkerDetailScreen';
 import { MarkPaidScreen } from '../screens/MarkPaidScreen';
@@ -26,7 +27,7 @@ const Tab = createBottomTabNavigator();
 function FloatingTabBar({ state, descriptors, navigation }) {
   const { fonts, language, type } = useLanguage();
   const insets = useSafeAreaInsets();
-  const labelSize = Math.min(17, Math.max(14, type.label));
+  const labelSize = Math.min(16, Math.max(13, type.small));
 
   return (
     <View
@@ -74,7 +75,7 @@ function FloatingTabBar({ state, descriptors, navigation }) {
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.82}
+                minimumFontScale={0.72}
                 style={{
                   fontSize: labelSize,
                   lineHeight: getLineHeight(labelSize, language),
@@ -110,6 +111,11 @@ function MainTabs() {
         name="WorkersTab"
         component={WorkersScreen}
         options={{ tabBarLabel: t.tabs.workers }}
+      />
+      <Tab.Screen
+        name="PaymentsTab"
+        component={PaymentHistoryScreen}
+        options={{ tabBarLabel: t.tabs.payments }}
       />
       <Tab.Screen
         name="SettingsTab"

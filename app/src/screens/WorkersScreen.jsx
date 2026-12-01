@@ -17,7 +17,12 @@ import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
-import { formatDateShort, formatRupees, getTodayKolkataLocal } from '../utils/format';
+import {
+  formatDateShort,
+  formatRupees,
+  formatWorkerCategory,
+  getTodayKolkataLocal,
+} from '../utils/format';
 import { triggerLightHaptic, useReduceMotion } from '../utils/feedback';
 import { COLORS, RADII, SHADOW, TABULAR_NUMS, TOUCH, getLineHeight } from '../theme';
 import { PlusIcon, TallyLogoMark } from '../components/HajriIcons';
@@ -38,7 +43,7 @@ export function WorkersScreen({ navigation }) {
   const [workers, setWorkers] = useState([]);
   const [search, setSearch] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [filter, setFilter] = useState('all'); // all | due | house | business
+  const [filter, setFilter] = useState('all'); // all | due | house | business | other
   const today = getTodayKolkataLocal();
 
   const sheetAnim = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
@@ -90,10 +95,12 @@ export function WorkersScreen({ navigation }) {
     const dueCount = workers.filter(
       (w) => w.nextSalaryDate && w.nextSalaryDate <= today
     ).length;
+    const otherCount = workers.filter((w) => w.category === 'other').length;
     return {
       activeCount: active.length,
       totalPayroll,
       dueCount,
+      otherCount,
     };
   }, [workers, today]);
 
@@ -101,7 +108,7 @@ export function WorkersScreen({ navigation }) {
     let list = workers;
     if (filter === 'due') {
       list = list.filter((w) => w.nextSalaryDate && w.nextSalaryDate <= today);
-    } else if (filter === 'house' || filter === 'business') {
+    } else if (filter === 'house' || filter === 'business' || filter === 'other') {
       list = list.filter((w) => w.category === filter);
     }
 
@@ -111,6 +118,7 @@ export function WorkersScreen({ navigation }) {
       (w) =>
         w.name.toLowerCase().includes(q) ||
         w.role.toLowerCase().includes(q) ||
+        (w.customCategory && w.customCategory.toLowerCase().includes(q)) ||
         (w.mobile && w.mobile.includes(q))
     );
   }, [workers, filter, search, today]);
@@ -180,7 +188,7 @@ export function WorkersScreen({ navigation }) {
                 marginTop: 2,
               }}
             >
-              {worker.role} • {worker.category === 'house' ? t.common.house : t.common.business}
+              {worker.role} • {formatWorkerCategory(worker, t)}
             </Text>
           </View>
 
@@ -258,13 +266,13 @@ export function WorkersScreen({ navigation }) {
           <Pressable
             onPress={() => {
               triggerLightHaptic();
-              navigation.navigate('WorkerForm', { worker });
+              navigation.navigate('WorkerDetail', { workerId: worker.id });
             }}
             accessibilityRole="button"
-            accessibilityLabel={`${t.common.edit} ${worker.name}`}
+            accessibilityLabel={`${t.common.viewDetails} ${worker.name}`}
             style={({ pressed }) => [styles.editBtn, { opacity: pressed ? 0.72 : 1 }]}
           >
-            <MaterialIcons name="edit" size={16} color={COLORS.primary} />
+            <MaterialIcons name="visibility" size={16} color={COLORS.primary} />
             <Text
               style={{
                 fontFamily: fonts.bold,
@@ -273,7 +281,7 @@ export function WorkersScreen({ navigation }) {
                 color: COLORS.primary,
               }}
             >
-              {t.common.edit}
+              {t.common.viewDetails}
             </Text>
           </Pressable>
         </View>
@@ -450,6 +458,9 @@ export function WorkersScreen({ navigation }) {
                   },
                   { key: 'house', label: t.common.house },
                   { key: 'business', label: t.common.business },
+                  ...(stats.otherCount > 0 || filter === 'other'
+                    ? [{ key: 'other', label: t.common.other }]
+                    : []),
                 ]}
               />
 

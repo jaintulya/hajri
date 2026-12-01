@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
+import { Contact, requestPermissionsAsync } from 'expo-contacts';
 import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { useConfirm } from '../context/ConfirmContext';
@@ -19,8 +20,11 @@ import { formatTemplate } from '../strings';
 import {
   formatDateShort,
   formatPerDayRate,
+  formatWorkerCategory,
   getTodayKolkataLocal,
+  getWorkerWeeklyOffDays,
   isValidYMD,
+  normalizeIndianPhone,
   previewCycleDetails,
 } from '../utils/format';
 import { triggerLightHaptic, useReduceMotion } from '../utils/feedback';
@@ -42,17 +46,29 @@ export function WorkerFormScreen({ navigation, route }) {
   const reduceMotion = useReduceMotion();
 
   const initialCategory = editingWorker ? editingWorker.category : 'house';
-  const initialRole = editingWorker ? editingWorker.role : t.roles[initialCategory][0];
-  const presetRolesForInitial = t.roles[initialCategory];
-  const startsAsOther = Boolean(editingWorker && !presetRolesForInitial.includes(initialRole));
+  const presetRolesForInitial = Array.isArray(t.roles[initialCategory])
+    ? t.roles[initialCategory]
+    : [];
+  const initialRole = editingWorker
+    ? editingWorker.role
+    : presetRolesForInitial[0] || '';
+  const startsAsOther =
+    initialCategory === 'other' ||
+    Boolean(editingWorker && !presetRolesForInitial.includes(initialRole));
 
   const [category, setCategory] = useState(initialCategory);
+  const [customCategory, setCustomCategory] = useState(
+    editingWorker?.customCategory || ''
+  );
   const [selectedRoleChip, setSelectedRoleChip] = useState(
     startsAsOther ? 'other' : initialRole
   );
   const [customRole, setCustomRole] = useState(startsAsOther ? initialRole : '');
   const [name, setName] = useState(editingWorker ? editingWorker.name : '');
-  const [mobile, setMobile] = useState(editingWorker?.mobile || '');
+  const [mobile, setMobile] = useState(
+    editingWorker?.mobile ? normalizeIndianPhone(editingWorker.mobile) || editingWorker.mobile : ''
+  );
+  const [contactHint, setContactHint] = useState('');
 
   const initialStartDate = editingWorker ? editingWorker.startDate : getTodayKolkataLocal();
   const initialStartDay = String(Number(initialStartDate.slice(8, 10)));
@@ -66,10 +82,8 @@ export function WorkerFormScreen({ navigation, route }) {
   const [matchStartDay, setMatchStartDay] = useState(
     !editingWorker || initialCycleDay === initialStartDay
   );
-  const [weeklyOff, setWeeklyOff] = useState(
-    editingWorker && editingWorker.weeklyOff !== null && editingWorker.weeklyOff !== undefined
-      ? editingWorker.weeklyOff
-      : null
+  const [weeklyOffDays, setWeeklyOffDays] = useState(() =>
+    getWorkerWeeklyOffDays(editingWorker)
   );
 
   const [showStartPicker, setShowStartPicker] = useState(false);
@@ -96,8 +110,12 @@ export function WorkerFormScreen({ navigation, route }) {
     }).start();
   }, [reduceMotion, sheetAnim]);
 
-  const roleChips = t.roles[category] || t.roles.house;
-  const resolvedRole = selectedRoleChip === 'other' ? customRole.trim() : selectedRoleChip;
+  const roleChips = Array.isArray(t.roles[category]) ? t.roles[category] : [];
+  const isCustomCategoryMode = category === 'other';
+  const resolvedRole =
+    isCustomCategoryMode || selectedRoleChip === 'other'
+      ? customRole.trim()
+      : selectedRoleChip;
 
   const cycleDetails = useMemo(
     () => previewCycleDetails(cycleStartDay, startDate, language),
@@ -124,9 +142,102 @@ export function WorkerFormScreen({ navigation, route }) {
     if (nextCat === category) return;
     triggerLightHaptic();
     setCategory(nextCat);
+    setFieldErrors((e) => ({ ...e, customCategory: null, role: null }));
+    if (nextCat === 'other') {
+      if (selectedRoleChip !== 'other') {
+        setCustomRole('');
+      }
+      setSelectedRoleChip('other');
+      return;
+    }
+    const nextChips = Array.isArray(t.roles[nextCat]) ? t.roles[nextCat] : [];
     if (selectedRoleChip !== 'other') {
-      const nextChips = t.roles[nextCat];
-      setSelectedRoleChip(nextChips[0]);
+      setSelectedRoleChip(nextChips[0] || 'other');
+    }
+  }
+
+  function handleToggleWeeklyOffDay(dayIdx) {
+    triggerLightHaptic();
+    setWeeklyOffDays((prev) =>
+      prev.includes(dayIdx)
+        ? prev.filter((d) => d !== dayIdx)
+        : [...prev, dayIdx].sort((a, b) => a - b)
+    );
+  }
+
+  function applyContactSelection(pickedName, pickedPhone) {
+    setMobile(pickedPhone);
+    setContactHint('');
+    if (fieldErrors.mobile) {
+      setFieldErrors((e) => ({ ...e, mobile: null }));
+    }
+    if (!name.trim() && pickedName) {
+      setName(pickedName.trim().slice(0, 80));
+      if (fieldErrors.name) {
+        setFieldErrors((e) => ({ ...e, name: null }));
+      }
+    }
+  }
+
+  async function handlePickContact() {
+    triggerLightHaptic();
+    setContactHint('');
+    if (Platform.OS === 'web') {
+      setContactHint(t.workerForm.contactsWebNote);
+      return;
+    }
+
+    try {
+      const perm = await requestPermissionsAsync();
+      if (!perm || !perm.granted) {
+        setContactHint(t.workerForm.contactsPermissionDenied);
+        return;
+      }
+
+      const contact = await Contact.presentPicker();
+      if (!contact) return;
+
+      const [pickedName, phones] = await Promise.all([
+        contact.getFullName().catch(() => ''),
+        contact.getPhones().catch(() => []),
+      ]);
+
+      const uniqueNumbers = [];
+      const seen = new Set();
+      for (const p of Array.isArray(phones) ? phones : []) {
+        const clean = normalizeIndianPhone(p && p.number);
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          uniqueNumbers.push({
+            clean,
+            label: p && p.label ? `${p.label}: ${clean}` : clean,
+          });
+        }
+      }
+
+      if (uniqueNumbers.length === 0) {
+        setContactHint(t.workerForm.contactsNoPhone);
+        return;
+      }
+
+      if (uniqueNumbers.length === 1) {
+        applyContactSelection(pickedName, uniqueNumbers[0].clean);
+        return;
+      }
+
+      showConfirm({
+        title: t.workerForm.chooseContactNumberTitle,
+        message: pickedName ? pickedName.trim() : undefined,
+        buttons: [
+          ...uniqueNumbers.slice(0, 5).map((item) => ({
+            text: item.label,
+            onPress: () => applyContactSelection(pickedName, item.clean),
+          })),
+          { text: t.common.cancel, style: 'cancel' },
+        ],
+      });
+    } catch {
+      setContactHint(t.workerForm.contactsPermissionDenied);
     }
   }
 
@@ -150,9 +261,14 @@ export function WorkerFormScreen({ navigation, route }) {
 
     const errors = {};
     const trimmedName = name.trim();
+    const trimmedCustomCat = customCategory.trim();
+    const normalizedMobile = normalizeIndianPhone(mobile);
     if (!trimmedName) errors.name = t.workerForm.errors.nameRequired;
+    if (isCustomCategoryMode && !trimmedCustomCat) {
+      errors.customCategory = t.workerForm.errors.customCategoryRequired;
+    }
     if (!resolvedRole) errors.role = t.workerForm.errors.roleRequired;
-    if (mobile && !/^\d{10}$/.test(mobile)) {
+    if (!normalizedMobile) {
       errors.mobile = t.workerForm.errors.mobileInvalid;
     }
     const salaryInt = /^\d+$/.test(monthlySalary) ? Number(monthlySalary) : 0;
@@ -172,13 +288,15 @@ export function WorkerFormScreen({ navigation, route }) {
 
     const payload = {
       name: trimmedName,
-      mobile: mobile || null,
+      mobile: normalizedMobile,
       category,
+      customCategory: isCustomCategoryMode ? trimmedCustomCat : '',
       role: resolvedRole,
       monthlySalary: salaryInt,
       cycleStartDay: cycleDayInt,
       startDate,
-      weeklyOff,
+      weeklyOffDays,
+      weeklyOff: weeklyOffDays.length > 0 ? weeklyOffDays[0] : null,
     };
 
     setSubmitting(true);
@@ -244,6 +362,38 @@ export function WorkerFormScreen({ navigation, route }) {
     });
   }
 
+  function handleRejoinConfirm() {
+    if (submitting || !editingWorker) return;
+    showConfirm({
+      title: formatTemplate(t.workerForm.rejoinConfirmTitle, { name: editingWorker.name }),
+      message: t.workerForm.rejoinConfirmBody,
+      buttons: [
+        { text: t.common.cancel, style: 'cancel' },
+        {
+          text: t.workerForm.rejoinConfirmAction,
+          onPress: async () => {
+            setSubmitting(true);
+            setSlowRequest(false);
+            setServerError('');
+            try {
+              await apiFetch(`/api/workers/${editingWorker.id}/rejoin`, {
+                method: 'POST',
+                language,
+                onSlowChange: setSlowRequest,
+              });
+              navigation.goBack();
+            } catch (err) {
+              setServerError(err && err.message ? err.message : t.common.unexpectedError);
+            } finally {
+              setSubmitting(false);
+              setSlowRequest(false);
+            }
+          },
+        },
+      ],
+    });
+  }
+
   const sheetAnimatedStyle = {
     opacity: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }),
     transform: [
@@ -294,7 +444,7 @@ export function WorkerFormScreen({ navigation, route }) {
                   color: COLORS.textOnBlueMuted,
                 }}
               >
-                {editingWorker.name} • {editingWorker.role}
+                {editingWorker.name} • {editingWorker.role} ({formatWorkerCategory(editingWorker, t)})
               </Text>
             ) : null}
           </View>
@@ -355,117 +505,151 @@ export function WorkerFormScreen({ navigation, route }) {
                 items={[
                   { key: 'house', label: t.common.house, icon: 'home' },
                   { key: 'business', label: t.common.business, icon: 'store' },
+                  { key: 'other', label: t.common.other, icon: 'work' },
                 ]}
               />
 
-              <Text
-                style={[
-                  styles.fieldLabel,
-                  {
-                    fontFamily: fonts.semiBold,
-                    fontSize: type.label,
-                    lineHeight: getLineHeight(type.label, language),
-                  },
-                ]}
-              >
-                {t.workerForm.roleLabel}
-              </Text>
-              <View style={styles.chipWrap}>
-                {roleChips.map((roleLabel) => {
-                  const selected = selectedRoleChip === roleLabel;
-                  return (
+              {isCustomCategoryMode ? (
+                <>
+                  <FormField
+                    label={t.workerForm.customCategoryLabel}
+                    value={customCategory}
+                    onChangeText={(txt) => {
+                      setCustomCategory(txt);
+                      if (fieldErrors.customCategory) {
+                        setFieldErrors((e) => ({ ...e, customCategory: null }));
+                      }
+                    }}
+                    placeholder={t.workerForm.customCategoryPlaceholder}
+                    autoCapitalize="words"
+                    maxLength={40}
+                    error={fieldErrors.customCategory}
+                  />
+                  <FormField
+                    label={t.workerForm.customRoleLabel}
+                    value={customRole}
+                    onChangeText={(txt) => {
+                      setCustomRole(txt);
+                      if (fieldErrors.role) setFieldErrors((e) => ({ ...e, role: null }));
+                    }}
+                    placeholder={t.workerForm.customRolePlaceholder}
+                    autoCapitalize="words"
+                    maxLength={50}
+                    error={fieldErrors.role}
+                  />
+                </>
+              ) : (
+                <>
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        fontFamily: fonts.semiBold,
+                        fontSize: type.label,
+                        lineHeight: getLineHeight(type.label, language),
+                      },
+                    ]}
+                  >
+                    {t.workerForm.roleLabel}
+                  </Text>
+                  <View style={styles.chipWrap}>
+                    {roleChips.map((roleLabel) => {
+                      const selected = selectedRoleChip === roleLabel;
+                      return (
+                        <Pressable
+                          key={roleLabel}
+                          onPress={() => {
+                            triggerLightHaptic();
+                            setSelectedRoleChip(roleLabel);
+                            if (fieldErrors.role) setFieldErrors((e) => ({ ...e, role: null }));
+                          }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          style={({ pressed }) => [
+                            styles.chip,
+                            {
+                              backgroundColor: selected ? COLORS.primary : COLORS.inputBg,
+                              borderColor: selected ? COLORS.primary : COLORS.inputBorder,
+                              opacity: pressed ? 0.8 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              color: selected ? COLORS.textOnBlue : COLORS.ink,
+                              fontFamily: selected ? fonts.bold : fonts.semiBold,
+                              fontSize: type.label,
+                              lineHeight: getLineHeight(type.label, language),
+                            }}
+                          >
+                            {roleLabel}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                     <Pressable
-                      key={roleLabel}
                       onPress={() => {
                         triggerLightHaptic();
-                        setSelectedRoleChip(roleLabel);
+                        setSelectedRoleChip('other');
                         if (fieldErrors.role) setFieldErrors((e) => ({ ...e, role: null }));
                       }}
                       accessibilityRole="button"
-                      accessibilityState={{ selected }}
+                      accessibilityState={{ selected: selectedRoleChip === 'other' }}
                       style={({ pressed }) => [
                         styles.chip,
                         {
-                          backgroundColor: selected ? COLORS.primary : COLORS.inputBg,
-                          borderColor: selected ? COLORS.primary : COLORS.inputBorder,
+                          backgroundColor:
+                            selectedRoleChip === 'other' ? COLORS.primary : COLORS.inputBg,
+                          borderColor:
+                            selectedRoleChip === 'other' ? COLORS.primary : COLORS.inputBorder,
                           opacity: pressed ? 0.8 : 1,
                         },
                       ]}
                     >
                       <Text
                         style={{
-                          color: selected ? COLORS.textOnBlue : COLORS.ink,
-                          fontFamily: selected ? fonts.bold : fonts.semiBold,
+                          color: selectedRoleChip === 'other' ? COLORS.textOnBlue : COLORS.ink,
+                          fontFamily:
+                            selectedRoleChip === 'other' ? fonts.bold : fonts.semiBold,
                           fontSize: type.label,
                           lineHeight: getLineHeight(type.label, language),
                         }}
                       >
-                        {roleLabel}
+                        {t.roles.other}
                       </Text>
                     </Pressable>
-                  );
-                })}
-                <Pressable
-                  onPress={() => {
-                    triggerLightHaptic();
-                    setSelectedRoleChip('other');
-                    if (fieldErrors.role) setFieldErrors((e) => ({ ...e, role: null }));
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: selectedRoleChip === 'other' }}
-                  style={({ pressed }) => [
-                    styles.chip,
-                    {
-                      backgroundColor:
-                        selectedRoleChip === 'other' ? COLORS.primary : COLORS.inputBg,
-                      borderColor:
-                        selectedRoleChip === 'other' ? COLORS.primary : COLORS.inputBorder,
-                      opacity: pressed ? 0.8 : 1,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: selectedRoleChip === 'other' ? COLORS.textOnBlue : COLORS.ink,
-                      fontFamily:
-                        selectedRoleChip === 'other' ? fonts.bold : fonts.semiBold,
-                      fontSize: type.label,
-                      lineHeight: getLineHeight(type.label, language),
-                    }}
-                  >
-                    {t.roles.other}
-                  </Text>
-                </Pressable>
-              </View>
-              {fieldErrors.role && selectedRoleChip !== 'other' ? (
-                <Text
-                  style={[
-                    styles.errorText,
-                    {
-                      fontFamily: fonts.medium,
-                      fontSize: type.label,
-                      lineHeight: getLineHeight(type.label, language),
-                    },
-                  ]}
-                >
-                  {fieldErrors.role}
-                </Text>
-              ) : null}
+                  </View>
+                  {fieldErrors.role && selectedRoleChip !== 'other' ? (
+                    <Text
+                      style={[
+                        styles.errorText,
+                        {
+                          fontFamily: fonts.medium,
+                          fontSize: type.label,
+                          lineHeight: getLineHeight(type.label, language),
+                        },
+                      ]}
+                    >
+                      {fieldErrors.role}
+                    </Text>
+                  ) : null}
 
-              {selectedRoleChip === 'other' ? (
-                <FormField
-                  label={t.workerForm.customRoleLabel}
-                  value={customRole}
-                  onChangeText={(txt) => {
-                    setCustomRole(txt);
-                    if (fieldErrors.role) setFieldErrors((e) => ({ ...e, role: null }));
-                  }}
-                  placeholder={t.workerForm.customRolePlaceholder}
-                  autoCapitalize="words"
-                  maxLength={50}
-                  error={fieldErrors.role}
-                />
-              ) : null}
+                  {selectedRoleChip === 'other' ? (
+                    <FormField
+                      label={t.workerForm.customRoleLabel}
+                      value={customRole}
+                      onChangeText={(txt) => {
+                        setCustomRole(txt);
+                        if (fieldErrors.role) setFieldErrors((e) => ({ ...e, role: null }));
+                      }}
+                      placeholder={t.workerForm.customRolePlaceholder}
+                      autoCapitalize="words"
+                      maxLength={50}
+                      error={fieldErrors.role}
+                    />
+                  ) : null}
+                </>
+              )}
 
               <FormField
                 label={t.workerForm.nameLabel}
@@ -480,11 +664,46 @@ export function WorkerFormScreen({ navigation, route }) {
                 error={fieldErrors.name}
               />
 
+              <Pressable
+                onPress={handlePickContact}
+                accessibilityRole="button"
+                accessibilityLabel={t.workerForm.pickFromContacts}
+                style={({ pressed }) => [styles.contactPickBtn, { opacity: pressed ? 0.78 : 1 }]}
+              >
+                <MaterialIcons name="contacts" size={18} color={COLORS.primary} />
+                <Text
+                  style={{
+                    fontFamily: fonts.bold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: COLORS.primary,
+                  }}
+                >
+                  {t.workerForm.pickFromContacts}
+                </Text>
+              </Pressable>
+
+              {contactHint ? (
+                <Text
+                  style={[
+                    styles.contactHintText,
+                    {
+                      fontFamily: fonts.medium,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                    },
+                  ]}
+                >
+                  {contactHint}
+                </Text>
+              ) : null}
+
               <FormField
                 label={t.workerForm.mobileLabel}
                 value={mobile}
                 onChangeText={(txt) => {
                   setMobile(txt.replace(/\D/g, '').slice(0, 10));
+                  setContactHint('');
                   if (fieldErrors.mobile) setFieldErrors((e) => ({ ...e, mobile: null }));
                 }}
                 placeholder={t.workerForm.mobilePlaceholder}
@@ -702,30 +921,30 @@ export function WorkerFormScreen({ navigation, route }) {
                 },
               ]}
             >
-              {t.workerForm.sectionWeeklyOff}
+              {t.workerForm.weeklyOffLabel || t.workerForm.sectionWeeklyOff}
             </Text>
             <View style={[styles.panel, SHADOW.card]}>
               <View style={styles.chipWrap}>
                 <Pressable
                   onPress={() => {
                     triggerLightHaptic();
-                    setWeeklyOff(null);
+                    setWeeklyOffDays([]);
                   }}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: weeklyOff === null }}
+                  accessibilityState={{ selected: weeklyOffDays.length === 0 }}
                   style={({ pressed }) => [
                     styles.chip,
                     {
-                      backgroundColor: weeklyOff === null ? COLORS.primary : COLORS.inputBg,
-                      borderColor: weeklyOff === null ? COLORS.primary : COLORS.inputBorder,
+                      backgroundColor: weeklyOffDays.length === 0 ? COLORS.primary : COLORS.inputBg,
+                      borderColor: weeklyOffDays.length === 0 ? COLORS.primary : COLORS.inputBorder,
                       opacity: pressed ? 0.8 : 1,
                     },
                   ]}
                 >
                   <Text
                     style={{
-                      color: weeklyOff === null ? COLORS.textOnBlue : COLORS.ink,
-                      fontFamily: weeklyOff === null ? fonts.bold : fonts.semiBold,
+                      color: weeklyOffDays.length === 0 ? COLORS.textOnBlue : COLORS.ink,
+                      fontFamily: weeklyOffDays.length === 0 ? fonts.bold : fonts.semiBold,
                       fontSize: type.label,
                       lineHeight: getLineHeight(type.label, language),
                     }}
@@ -734,14 +953,11 @@ export function WorkerFormScreen({ navigation, route }) {
                   </Text>
                 </Pressable>
                 {t.daysShort.map((dayName, idx) => {
-                  const selected = weeklyOff === idx;
+                  const selected = weeklyOffDays.includes(idx);
                   return (
                     <Pressable
                       key={dayName}
-                      onPress={() => {
-                        triggerLightHaptic();
-                        setWeeklyOff(idx);
-                      }}
+                      onPress={() => handleToggleWeeklyOffDay(idx)}
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
                       style={({ pressed }) => [
@@ -787,8 +1003,39 @@ export function WorkerFormScreen({ navigation, route }) {
               style={styles.saveBtn}
             />
 
-            {/* Mark Worker Left when editing an active worker */}
-            {isEditing && !editingWorker.leftDate ? (
+            {/* Mark Worker Left / Mark Active Again */}
+            {isEditing && editingWorker.leftDate ? (
+              <View style={[styles.panel, SHADOW.card, styles.rejoinCard]}>
+                <Text
+                  style={{
+                    fontFamily: fonts.extraBold,
+                    fontSize: type.title,
+                    lineHeight: getLineHeight(type.title, language),
+                    color: COLORS.present,
+                  }}
+                >
+                  {t.workerForm.rejoinTitle}
+                </Text>
+                <Text
+                  style={{
+                    marginTop: 4,
+                    fontFamily: fonts.regular,
+                    fontSize: type.small,
+                    lineHeight: getLineHeight(type.small, language),
+                    color: COLORS.secondaryInk,
+                  }}
+                >
+                  {t.workerForm.rejoinHelp}
+                </Text>
+                <PrimaryButton
+                  label={t.workerForm.rejoinButton}
+                  onPress={handleRejoinConfirm}
+                  disabled={submitting}
+                  icon="person-add"
+                  style={styles.actionGap}
+                />
+              </View>
+            ) : isEditing && !editingWorker.leftDate ? (
               <View style={[styles.panel, SHADOW.card, styles.lifecycleCard]}>
                 <Text
                   style={{
@@ -993,6 +1240,29 @@ const styles = StyleSheet.create({
   lifecycleCard: {
     borderWidth: 1,
     borderColor: COLORS.dangerBorder,
+  },
+  rejoinCard: {
+    borderWidth: 1,
+    borderColor: COLORS.present,
+    backgroundColor: COLORS.presentTint,
+  },
+  contactPickBtn: {
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.outlineBorder,
+    backgroundColor: COLORS.primaryTint,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    alignSelf: 'flex-start',
+    marginBottom: 10,
+  },
+  contactHintText: {
+    color: COLORS.primary,
+    marginBottom: 8,
   },
   actionGap: {
     marginTop: 14,

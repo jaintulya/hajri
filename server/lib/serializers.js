@@ -1,4 +1,8 @@
-const { getOldestUnpaidCycle, getEmployedRange } = require('./salary');
+const {
+  getOldestUnpaidCycle,
+  getEmployedRange,
+  normalizeWeeklyOffDays,
+} = require('./salary');
 
 function serializeUser(doc) {
   const hasGoogle = Boolean(doc.googleId);
@@ -36,17 +40,21 @@ function serializeWorker(doc, paidCycleStarts = []) {
     nextSalaryDate = employed.employedEnd || oldestUnpaid.cycleEnd;
   }
 
+  const weeklyOffDays = normalizeWeeklyOffDays(doc);
+
   return {
     id: String(doc._id),
     ownerId: String(doc.ownerId),
     name: doc.name,
     mobile: doc.mobile || null,
     category: doc.category,
+    customCategory: doc.category === 'other' ? doc.customCategory || '' : '',
     role: doc.role,
     monthlySalary: doc.monthlySalary,
     cycleStartDay: doc.cycleStartDay,
     startDate: doc.startDate,
-    weeklyOff: doc.weeklyOff === undefined ? null : doc.weeklyOff,
+    weeklyOff: weeklyOffDays.length > 0 ? weeklyOffDays[0] : null,
+    weeklyOffDays,
     leftDate: doc.leftDate || null,
     hasSettlements: paidCycleStarts.length > 0,
     nextSalaryDate,
@@ -68,8 +76,8 @@ function serializeEntry(doc) {
   };
 }
 
-function serializeSettlement(doc, canReopen = false) {
-  return {
+function serializeSettlement(doc, canReopen = false, worker = null) {
+  const payload = {
     id: String(doc._id),
     workerId: String(doc.workerId),
     cycleStart: doc.cycleStart,
@@ -81,6 +89,17 @@ function serializeSettlement(doc, canReopen = false) {
     canReopen,
     createdAt: doc.createdAt,
   };
+  if (worker) {
+    payload.worker = {
+      id: String(worker._id),
+      name: worker.name,
+      role: worker.role,
+      category: worker.category,
+      customCategory: worker.category === 'other' ? worker.customCategory || '' : '',
+      mobile: worker.mobile || null,
+    };
+  }
+  return payload;
 }
 
 module.exports = {
