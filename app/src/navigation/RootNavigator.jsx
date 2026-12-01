@@ -19,6 +19,7 @@ import { WorkerFormScreen } from '../screens/WorkerFormScreen';
 import { WorkerDetailScreen } from '../screens/WorkerDetailScreen';
 import { MarkPaidScreen } from '../screens/MarkPaidScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { SalaryRulesScreen } from '../screens/SalaryRulesScreen';
 
 const AuthStack = createNativeStackNavigator();
 const AppStack = createNativeStackNavigator();
@@ -151,14 +152,6 @@ export function RootNavigator() {
     );
   }
 
-  const stackHeaderOptions = {
-    headerShown: true,
-    headerShadowVisible: false,
-    headerStyle: { backgroundColor: COLORS.primary },
-    headerTintColor: COLORS.textOnBlue,
-    headerTitleStyle: { fontFamily: fonts.bold, fontSize: type.title },
-  };
-
   return (
     <NavigationContainer>
       {user ? (
@@ -183,6 +176,11 @@ export function RootNavigator() {
           <AppStack.Screen
             name="MarkPaid"
             component={MarkPaidScreen}
+            options={{ headerShown: false }}
+          />
+          <AppStack.Screen
+            name="SalaryRules"
+            component={SalaryRulesScreen}
             options={{ headerShown: false }}
           />
         </AppStack.Navigator>

@@ -28,7 +28,7 @@ import {
   getTodayKolkataLocal,
 } from '../utils/format';
 import { triggerLightHaptic, useReduceMotion } from '../utils/feedback';
-import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, getLineHeight } from '../theme';
+import { COLORS, RADII, SHADOW, TABULAR_NUMS, TOUCH, getLineHeight } from '../theme';
 import { AttendanceButtons } from '../components/AttendanceButtons';
 import { BackArrowIcon, PlusIcon, TallyLogoMark } from '../components/HajriIcons';
 import { FilterPills, HeaderButton, PrimaryButton } from '../components/PrimaryButton';
@@ -1083,135 +1083,151 @@ export function TodayScreen({ navigation }) {
           ) : null}
 
           {visibleWorkers.length > 0 ? (
-            <View style={styles.holidayStrip}>
-              <Pressable
-                onPress={() => {
-                  triggerLightHaptic();
-                  setHolidayModalVisible(true);
-                }}
-                disabled={bulkSubmitting || visibleWorkers.every((w) => w.isLocked)}
-                accessibilityRole="button"
-                accessibilityLabel={t.today.giveHoliday}
-                style={({ pressed }) => [
-                  styles.holidayPill,
-                  {
-                    opacity:
-                      bulkSubmitting || visibleWorkers.every((w) => w.isLocked)
-                        ? 0.45
-                        : pressed
-                          ? 0.8
-                          : 1,
-                  },
-                ]}
-              >
-                <MaterialIcons name="event" size={18} color={COLORS.primary} />
-                <Text
-                  style={{
-                    fontFamily: fonts.semiBold,
-                    fontSize: type.label,
-                    lineHeight: getLineHeight(type.label, language),
-                    color: COLORS.primary,
-                  }}
-                >
-                  {t.today.giveHoliday}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  triggerLightHaptic();
-                  handleBulkMarkAll('present');
-                }}
-                disabled={
-                  bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
-                }
-                accessibilityRole="button"
-                accessibilityLabel={t.today.presentAll}
-                style={({ pressed }) => [
-                  styles.presentAllPill,
-                  {
-                    opacity:
-                      bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
-                        ? 0.45
-                        : pressed
-                          ? 0.8
-                          : 1,
-                  },
-                ]}
-              >
-                <MaterialIcons name="check-circle" size={18} color={COLORS.present} />
-                <Text
-                  style={{
-                    fontFamily: fonts.semiBold,
-                    fontSize: type.label,
-                    lineHeight: getLineHeight(type.label, language),
-                    color: COLORS.present,
-                  }}
-                >
-                  {t.today.presentAll}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  triggerLightHaptic();
-                  handleBulkMarkAll('absent');
-                }}
-                disabled={
-                  bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
-                }
-                accessibilityRole="button"
-                accessibilityLabel={t.today.absentAll}
-                style={({ pressed }) => [
-                  styles.absentAllPill,
-                  {
-                    opacity:
-                      bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
-                        ? 0.45
-                        : pressed
-                          ? 0.8
-                          : 1,
-                  },
-                ]}
-              >
-                <MaterialIcons name="cancel" size={18} color={COLORS.absent} />
-                <Text
-                  style={{
-                    fontFamily: fonts.semiBold,
-                    fontSize: type.label,
-                    lineHeight: getLineHeight(type.label, language),
-                    color: COLORS.absent,
-                  }}
-                >
-                  {t.today.absentAll}
-                </Text>
-              </Pressable>
-
-              {selectedDate !== serverToday ? (
+            <View style={styles.bulkBlock}>
+              <View style={styles.holidayStrip}>
                 <Pressable
                   onPress={() => {
                     triggerLightHaptic();
-                    changeDate(serverToday);
+                    setHolidayModalVisible(true);
                   }}
+                  disabled={bulkSubmitting || visibleWorkers.every((w) => w.isLocked)}
                   accessibilityRole="button"
-                  accessibilityLabel={t.today.jumpToToday}
+                  accessibilityLabel={t.today.giveHoliday}
                   style={({ pressed }) => [
-                    styles.jumpTodayPill,
-                    { opacity: pressed ? 0.8 : 1 },
+                    styles.holidayPill,
+                    {
+                      opacity:
+                        bulkSubmitting || visibleWorkers.every((w) => w.isLocked)
+                          ? 0.45
+                          : pressed
+                            ? 0.8
+                            : 1,
+                    },
                   ]}
                 >
-                  <MaterialIcons name="today" size={17} color={COLORS.primary} />
+                  <MaterialIcons name="event" size={16} color={COLORS.primary} />
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
                     style={{
                       fontFamily: fonts.semiBold,
-                      fontSize: type.small,
-                      lineHeight: getLineHeight(type.small, language),
+                      fontSize: Math.min(14, type.small),
+                      lineHeight: getLineHeight(Math.min(14, type.small), language),
                       color: COLORS.primary,
+                      flexShrink: 1,
                     }}
                   >
-                    {t.today.jumpToToday}
+                    {t.today.giveHoliday}
                   </Text>
                 </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    handleBulkMarkAll('present');
+                  }}
+                  disabled={
+                    bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={t.today.presentAll}
+                  style={({ pressed }) => [
+                    styles.presentAllPill,
+                    {
+                      opacity:
+                        bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
+                          ? 0.45
+                          : pressed
+                            ? 0.8
+                            : 1,
+                    },
+                  ]}
+                >
+                  <MaterialIcons name="check-circle" size={16} color={COLORS.present} />
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                    style={{
+                      fontFamily: fonts.semiBold,
+                      fontSize: Math.min(14, type.small),
+                      lineHeight: getLineHeight(Math.min(14, type.small), language),
+                      color: COLORS.present,
+                      flexShrink: 1,
+                    }}
+                  >
+                    {t.today.presentAll}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    handleBulkMarkAll('absent');
+                  }}
+                  disabled={
+                    bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={t.today.absentAll}
+                  style={({ pressed }) => [
+                    styles.absentAllPill,
+                    {
+                      opacity:
+                        bulkSubmitting || isFuture || visibleWorkers.every((w) => w.isLocked)
+                          ? 0.45
+                          : pressed
+                            ? 0.8
+                            : 1,
+                    },
+                  ]}
+                >
+                  <MaterialIcons name="cancel" size={16} color={COLORS.absent} />
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                    style={{
+                      fontFamily: fonts.semiBold,
+                      fontSize: Math.min(14, type.small),
+                      lineHeight: getLineHeight(Math.min(14, type.small), language),
+                      color: COLORS.absent,
+                      flexShrink: 1,
+                    }}
+                  >
+                    {t.today.absentAll}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {selectedDate !== serverToday ? (
+                <View style={styles.jumpTodayRow}>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      changeDate(serverToday);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.today.jumpToToday}
+                    style={({ pressed }) => [
+                      styles.jumpTodayPill,
+                      { opacity: pressed ? 0.8 : 1 },
+                    ]}
+                  >
+                    <MaterialIcons name="today" size={17} color={COLORS.primary} />
+                    <Text
+                      style={{
+                        fontFamily: fonts.semiBold,
+                        fontSize: type.small,
+                        lineHeight: getLineHeight(type.small, language),
+                        color: COLORS.primary,
+                      }}
+                    >
+                      {t.today.jumpToToday}
+                    </Text>
+                  </Pressable>
+                </View>
               ) : null}
             </View>
           ) : null}
@@ -1727,44 +1743,63 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
   },
-  holidayStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
+  bulkBlock: {
     gap: 8,
   },
+  holidayStrip: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    flexWrap: 'nowrap',
+    gap: 6,
+  },
   holidayPill: {
+    flex: 1,
+    minWidth: 0,
     minHeight: TOUCH.minTarget,
     borderRadius: RADII.pill,
     borderWidth: 1,
     borderColor: COLORS.outlineBorder,
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 14,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 4,
   },
   presentAllPill: {
+    flex: 1,
+    minWidth: 0,
     minHeight: TOUCH.minTarget,
     borderRadius: RADII.pill,
     borderWidth: 1,
     borderColor: COLORS.present,
     backgroundColor: COLORS.presentTint,
-    paddingHorizontal: 14,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 4,
   },
   absentAllPill: {
+    flex: 1,
+    minWidth: 0,
     minHeight: TOUCH.minTarget,
     borderRadius: RADII.pill,
     borderWidth: 1,
     borderColor: COLORS.absent,
     backgroundColor: COLORS.absentTint,
-    paddingHorizontal: 14,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  jumpTodayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   jumpTodayPill: {
     minHeight: TOUCH.minTarget,

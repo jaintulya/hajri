@@ -23,7 +23,7 @@ import { TallyLogoMark } from '../components/HajriIcons';
 import { InlineBanner } from '../components/ScreenContainer';
 import { SegmentedTabs } from '../components/LedgerUI';
 
-export function SettingsScreen() {
+export function SettingsScreen({ navigation }) {
   const { language, setLanguage, textSize, setTextSize, t, fonts, type } = useLanguage();
   const { user, logout } = useAuth();
   const { showConfirm } = useConfirm();
@@ -383,6 +383,78 @@ export function SettingsScreen() {
               },
             ]}
           >
+            {t.settings.rulesSection}
+          </Text>
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              navigation.navigate('SalaryRules');
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t.settings.rulesButtonTitle}
+            style={({ pressed }) => [
+              styles.sectionCard,
+              styles.rulesCardHighlight,
+              SHADOW.card,
+              { opacity: pressed ? 0.8 : 1 },
+            ]}
+          >
+            <View style={styles.infoRow}>
+              <View style={[styles.iconTile, { backgroundColor: COLORS.halfTint }]}>
+                <MaterialIcons name="calculate" size={22} color={COLORS.half} />
+              </View>
+              <View style={styles.rowTextWrap}>
+                <View style={styles.rulesTitleRow}>
+                  <Text
+                    style={{
+                      fontFamily: fonts.extraBold,
+                      fontSize: type.body,
+                      lineHeight: getLineHeight(type.body, language),
+                      color: COLORS.ink,
+                      flexShrink: 1,
+                    }}
+                  >
+                    {t.settings.rulesButtonTitle}
+                  </Text>
+                  <View style={styles.rulesBadgePill}>
+                    <Text
+                      style={{
+                        fontFamily: fonts.bold,
+                        fontSize: type.micro,
+                        lineHeight: getLineHeight(type.micro, language),
+                        color: COLORS.primary,
+                      }}
+                    >
+                      {t.settings.rulesBadge}
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  style={{
+                    fontFamily: fonts.regular,
+                    fontSize: type.small,
+                    lineHeight: getLineHeight(type.small, language),
+                    color: COLORS.secondaryInk,
+                    marginTop: 2,
+                  }}
+                >
+                  {t.settings.rulesButtonSubtitle}
+                </Text>
+              </View>
+              <MaterialIcons name="chevron-right" size={24} color={COLORS.primary} />
+            </View>
+          </Pressable>
+
+          <Text
+            style={[
+              styles.sectionLabel,
+              {
+                fontFamily: fonts.bold,
+                fontSize: type.small,
+                lineHeight: getLineHeight(type.small, language),
+              },
+            ]}
+          >
             {t.settings.aboutSection}
           </Text>
           <View style={[styles.sectionCard, SHADOW.card]}>
@@ -521,6 +593,22 @@ const styles = StyleSheet.create({
   },
   textSizeTabs: {
     marginBottom: 12,
+  },
+  rulesCardHighlight: {
+    borderWidth: 1,
+    borderColor: '#DFC59B',
+  },
+  rulesTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  rulesBadgePill: {
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: RADII.badge,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
   },
   logoutBtn: {
     marginTop: 6,

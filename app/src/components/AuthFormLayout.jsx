@@ -151,7 +151,7 @@ function SamplePaidSlipDecoration({ cardMaxWidth }) {
 }
 
 /**
- * Shared Login / Register layout matching B2-Login in hajri-design-reference.html:
+ * Shared Login / Register layout:
  * deep ink-blue header with language selector, optional animated Sample slip, and 32px white rounded sheet.
  */
 export function AuthFormLayout({
