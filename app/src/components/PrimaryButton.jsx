@@ -4,10 +4,11 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS, RADII, SHADOW, SPACING, TOUCH, getLineHeight } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { triggerLightHaptic } from '../utils/feedback';
-import { MainArrowIcon, MainTickIcon, PlusIcon, SpinnerArcIcon } from './HajriIcons';
+import { MainArrowIcon, MainTickIcon, PlusIcon, SlipShareIcon, SpinnerArcIcon } from './HajriIcons';
 
 function renderLeadingOrTrailingIcon(icon, color, size) {
   if (!icon) return null;
+  if (React.isValidElement(icon)) return icon;
   if (icon === 'arrow' || icon === 'login') {
     return <MainArrowIcon color={color} />;
   }
@@ -16,6 +17,9 @@ function renderLeadingOrTrailingIcon(icon, color, size) {
   }
   if (icon === 'plus' || icon === 'add') {
     return <PlusIcon color={color} size={size} />;
+  }
+  if (icon === 'slip' || icon === 'share') {
+    return <SlipShareIcon color={color} size={size} />;
   }
   return <MaterialIcons name={icon} size={size} color={color} />;
 }

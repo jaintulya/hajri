@@ -1,22 +1,38 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Linking,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import Svg, { Line } from 'react-native-svg';
 import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { formatTemplate } from '../strings';
 import { formatDateShort, formatPerDayRate, formatRupees } from '../utils/format';
 import { buildSalarySlipText } from '../utils/salarySlip';
-import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
-import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
-import { PrimaryButton } from '../components/PrimaryButton';
+import { triggerLightHaptic, useReduceMotion } from '../utils/feedback';
+import { COLORS, RADII, SHADOW, TABULAR_NUMS, TOUCH, getLineHeight } from '../theme';
+import { InlineBanner } from '../components/ScreenContainer';
+import { HeaderButton, PrimaryButton } from '../components/PrimaryButton';
+import { BackArrowIcon, SlipShareIcon } from '../components/HajriIcons';
 import { ErrorState, LoadingState } from '../components/StatusViews';
 import { DayMarkModal } from '../components/DayMarkModal';
 import { AddEntryModal } from '../components/AddEntryModal';
 import { SettleLeftModal } from '../components/SettleLeftModal';
 import { SlipPreviewModal } from '../components/SlipPreviewModal';
-import { AvatarBadge } from '../components/LedgerUI';
 
 const STATUS_COLORS = {
   present: COLORS.present,
@@ -54,10 +70,32 @@ function buildCalendarWeeks(days) {
   return weeks;
 }
 
+function DashedReceiptDivider({ width }) {
+  const safeWidth = Math.max(180, width);
+  return (
+    <View style={styles.dashedDividerWrap}>
+      <Svg width={safeWidth} height={2}>
+        <Line
+          x1={0}
+          y1={1}
+          x2={safeWidth}
+          y2={1}
+          stroke={COLORS.borderStrong}
+          strokeWidth={2}
+          strokeDasharray="6, 4"
+        />
+      </Svg>
+    </View>
+  );
+}
+
 export function WorkerDetailScreen({ navigation, route }) {
   const { workerId } = route.params;
   const { t, fonts, language, type } = useLanguage();
   const { showConfirm } = useConfirm();
+  const { width: winWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const reduceMotion = useReduceMotion();
 
   const [cycleDate, setCycleDate] = useState(null);
   const [cycleData, setCycleData] = useState(null);
@@ -83,6 +121,24 @@ export function WorkerDetailScreen({ navigation, route }) {
   const [slipModalVisible, setSlipModalVisible] = useState(false);
 
   const [busyAction, setBusyAction] = useState(false);
+
+  const sheetAnim = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const didAnimateRef = useRef(false);
+
+  useEffect(() => {
+    if (!cycleData || didAnimateRef.current) return;
+    didAnimateRef.current = true;
+    if (reduceMotion) {
+      sheetAnim.setValue(1);
+      return;
+    }
+    Animated.timing(sheetAnim, {
+      toValue: 1,
+      duration: 250,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [cycleData, reduceMotion, sheetAnim]);
 
   const loadData = useCallback(
     async (targetDate = cycleDate, { silent = false, isRefresh = false } = {}) => {
@@ -409,19 +465,51 @@ export function WorkerDetailScreen({ navigation, route }) {
     });
   }
 
+  function renderFallbackHeader() {
+    return (
+      <View style={styles.fallbackHeader}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          accessibilityLabel={t.common.back}
+          style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.78 : 1 }]}
+        >
+          <BackArrowIcon color={COLORS.textOnBlue} size={20} />
+        </Pressable>
+        <Text
+          style={{
+            fontFamily: fonts.extraBold,
+            fontSize: type.workerName,
+            lineHeight: getLineHeight(type.workerName, language),
+            color: COLORS.textOnBlue,
+            flex: 1,
+          }}
+        >
+          {t.workerDetail.title}
+        </Text>
+      </View>
+    );
+  }
+
   if (loading && !cycleData) {
     return (
-      <ScreenContainer>
-        <LoadingState slow={slowRequest} />
-      </ScreenContainer>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        {renderFallbackHeader()}
+        <View style={styles.fallbackBody}>
+          <LoadingState slow={slowRequest} />
+        </View>
+      </SafeAreaView>
     );
   }
 
   if (loadError && !cycleData) {
     return (
-      <ScreenContainer>
-        <ErrorState message={loadError} onRetry={() => loadData(cycleDate)} />
-      </ScreenContainer>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        {renderFallbackHeader()}
+        <View style={styles.fallbackBody}>
+          <ErrorState message={loadError} onRetry={() => loadData(cycleDate)} />
+        </View>
+      </SafeAreaView>
     );
   }
 
@@ -449,710 +537,1400 @@ export function WorkerDetailScreen({ navigation, route }) {
     return startBound;
   })();
 
+  const isOwesState = !isPaid && summary.workerOwes > 0;
   let heroLabel = summary.isCycleEnded
     ? t.workerDetail.salaryToPay
     : t.workerDetail.expectedSalary;
   let heroAmount = summary.payable;
-  let heroColor = COLORS.ink;
+  let heroNumberColor = COLORS.marigold;
+  let receiptTotalColor = COLORS.ink;
+  let stateBadgeText = summary.isCycleEnded
+    ? t.workerDetail.cycleStatusEnded
+    : t.workerDetail.cycleStatusRunning;
+  let stateBadgeBg = '#17396F';
+  let stateBadgeTextColor = COLORS.textOnBlue;
+  let stateBadgeBorder = COLORS.headerBtnBorder;
 
   if (isPaid && settlement) {
     heroLabel = t.workerDetail.paidLabel;
     heroAmount = settlement.payable;
-    heroColor = COLORS.present;
-  } else if (summary.workerOwes > 0) {
+    heroNumberColor = '#86EFAC';
+    receiptTotalColor = COLORS.present;
+    stateBadgeText = t.workerDetail.cycleStatusPaid;
+    stateBadgeBg = COLORS.presentTint;
+    stateBadgeTextColor = COLORS.present;
+    stateBadgeBorder = COLORS.presentTint;
+  } else if (isOwesState) {
     heroLabel = t.workerDetail.workerOwes;
     heroAmount = summary.workerOwes;
-    heroColor = COLORS.absent;
+    heroNumberColor = '#FCA5A5';
+    receiptTotalColor = COLORS.absent;
+    stateBadgeText = t.workerDetail.workerOwes;
+    stateBadgeBg = COLORS.absentTint;
+    stateBadgeTextColor = COLORS.absent;
+    stateBadgeBorder = COLORS.absentTint;
   }
 
-  const cycleStatusText = isPaid
-    ? t.workerDetail.cycleStatusPaid
-    : summary.isCycleEnded
-      ? t.workerDetail.cycleStatusEnded
-      : t.workerDetail.cycleStatusRunning;
-  const cycleStatusColor = isPaid
-    ? COLORS.present
-    : summary.isCycleEnded
-      ? COLORS.half
-      : COLORS.primary;
-  const cycleStatusBg = isPaid
-    ? COLORS.presentTint
-    : summary.isCycleEnded
-      ? COLORS.halfTint
-      : COLORS.primaryTint;
+  const heroMoneySize = winWidth < 375 ? 54 : type.moneyLarge;
+  const subTitleSize = type.small;
+  const workerTitleSize = type.workerName;
+
+  const sheetAnimatedStyle = {
+    opacity: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }),
+    transform: [
+      {
+        translateY: sheetAnim.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }),
+      },
+    ],
+  };
+
+  const hasHeaderMeta =
+    (worker.weeklyOff !== null && worker.weeklyOff !== undefined) ||
+    Boolean(worker.leftDate) ||
+    Boolean(worker.mobile);
 
   return (
-    <ScreenContainer
-      contentStyle={styles.screenPadding}
-      refreshing={refreshing}
-      onRefresh={() => loadData(cycle.cycleStart, { isRefresh: true })}
-    >
-      {/* Profile Panel */}
-      <View style={styles.sectionBox}>
-        <View style={styles.profileTop}>
-          <AvatarBadge
-            name={worker.name}
-            category={worker.category}
-            isLeft={Boolean(worker.leftDate)}
-            size={48}
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadData(cycle.cycleStart, { isRefresh: true })}
+            tintColor={COLORS.marigold}
+            colors={[COLORS.primary, COLORS.marigold]}
           />
-          <View style={styles.profileText}>
-            <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: Math.max(22, type.title + 2) }]}>
-              {worker.name}
-            </Text>
-            <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-              {worker.role} • {worker.category === 'house' ? t.common.house : t.common.business}
-            </Text>
+        }
+      >
+        {/* Ink-Blue Salary Header */}
+        <View style={styles.heroHeader}>
+          <View style={styles.heroDeepRing} pointerEvents="none" />
+
+          {/* Top Navigation Bar */}
+          <View style={styles.topRow}>
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                navigation.goBack();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t.common.back}
+              style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.78 : 1 }]}
+            >
+              <BackArrowIcon color={COLORS.textOnBlue} size={20} />
+            </Pressable>
+
+            <View style={styles.topTitleCol}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontFamily: fonts.extraBold,
+                  fontSize: workerTitleSize,
+                  lineHeight: getLineHeight(workerTitleSize, language),
+                  color: COLORS.textOnBlue,
+                }}
+              >
+                {worker.name}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontFamily: fonts.regular,
+                  fontSize: subTitleSize,
+                  lineHeight: getLineHeight(subTitleSize, language),
+                  color: COLORS.textOnBlueMuted,
+                }}
+              >
+                {worker.role} • {worker.category === 'house' ? t.common.house : t.common.business}
+              </Text>
+            </View>
+
+            <HeaderButton
+              label={t.common.edit}
+              accessibilityLabel={t.common.edit}
+              onPress={() => navigation.navigate('WorkerForm', { worker })}
+            />
           </View>
-          <Pressable
-            onPress={() => navigation.navigate('WorkerForm', { worker })}
-            accessibilityRole="button"
-            accessibilityLabel={t.common.edit}
-            style={({ pressed }) => [styles.editBtn, { opacity: pressed ? 0.7 : 1 }]}
-          >
-            <MaterialIcons name="edit" size={17} color={COLORS.primary} />
-            <Text style={[styles.editBtnText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-              {t.common.edit}
+
+          {/* Optional Worker Info & Contact Actions */}
+          {hasHeaderMeta ? (
+            <View style={styles.headerMetaWrap}>
+              {worker.weeklyOff !== null && worker.weeklyOff !== undefined ? (
+                <View style={styles.headerInfoChip}>
+                  <MaterialIcons name="weekend" size={15} color={COLORS.textOnBlueMuted} />
+                  <Text
+                    style={{
+                      fontFamily: fonts.semiBold,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                      color: COLORS.textOnBlue,
+                    }}
+                  >
+                    {formatTemplate(t.workers.weeklyOffValue, {
+                      day: t.daysFull[worker.weeklyOff],
+                    })}
+                  </Text>
+                </View>
+              ) : null}
+
+              {worker.leftDate ? (
+                <View style={styles.headerLeftChip}>
+                  <MaterialIcons name="person-off" size={15} color={COLORS.absent} />
+                  <Text
+                    style={{
+                      fontFamily: fonts.bold,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                      color: COLORS.absent,
+                    }}
+                  >
+                    {formatTemplate(t.workers.leftOn, {
+                      date: formatDateShort(worker.leftDate, { includeYear: true, language }),
+                    })}
+                  </Text>
+                </View>
+              ) : null}
+
+              {worker.mobile ? (
+                <>
+                  <Pressable
+                    onPress={handleCallWorker}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.workerDetail.callWorker}
+                    style={({ pressed }) => [
+                      styles.headerActionChip,
+                      { opacity: pressed ? 0.78 : 1 },
+                    ]}
+                  >
+                    <MaterialIcons name="call" size={16} color={COLORS.marigold} />
+                    <Text
+                      style={{
+                        fontFamily: fonts.bold,
+                        fontSize: type.small,
+                        lineHeight: getLineHeight(type.small, language),
+                        color: COLORS.textOnBlue,
+                      }}
+                    >
+                      {t.workerDetail.callWorker}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handleWhatsAppSlip}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.workerDetail.whatsappWorker}
+                    style={({ pressed }) => [
+                      styles.headerActionChip,
+                      { opacity: pressed ? 0.78 : 1 },
+                    ]}
+                  >
+                    <MaterialIcons name="chat" size={16} color="#86EFAC" />
+                    <Text
+                      style={{
+                        fontFamily: fonts.bold,
+                        fontSize: type.small,
+                        lineHeight: getLineHeight(type.small, language),
+                        color: COLORS.textOnBlue,
+                      }}
+                    >
+                      {t.workerDetail.whatsappWorker}
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Cycle Switcher Row */}
+          <View style={styles.cycleRow}>
+            <Pressable
+              onPress={() => {
+                if (cycle.hasPreviousCycle) {
+                  triggerLightHaptic();
+                  setActionError('');
+                  setCycleDate(cycle.previousCycleDate);
+                }
+              }}
+              disabled={!cycle.hasPreviousCycle}
+              accessibilityRole="button"
+              accessibilityLabel={t.common.prev}
+              style={({ pressed }) => [
+                styles.cycleNavBtn,
+                !cycle.hasPreviousCycle && styles.disabledNavBtn,
+                { opacity: !cycle.hasPreviousCycle ? 0.42 : pressed ? 0.78 : 1 },
+              ]}
+            >
+              <BackArrowIcon color={COLORS.textOnBlue} size={15} />
+              <Text
+                style={{
+                  fontFamily: fonts.semiBold,
+                  fontSize: type.small,
+                  lineHeight: getLineHeight(type.small, language),
+                  color: COLORS.textOnBlue,
+                }}
+              >
+                {t.common.prev}
+              </Text>
+            </Pressable>
+
+            <View style={styles.cycleCenter}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={{
+                  fontFamily: fonts.bold,
+                  fontSize: type.label,
+                  lineHeight: getLineHeight(type.label, language),
+                  color: COLORS.textOnBlue,
+                  textAlign: 'center',
+                }}
+              >
+                {cycleRangeText}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.medium,
+                    fontSize: type.micro,
+                    lineHeight: getLineHeight(type.micro, language),
+                    color: COLORS.textOnBlueMuted,
+                    textAlign: 'center',
+                  },
+                ]}
+              >
+                {formatTemplate(t.workerDetail.cycleDaysCount, { days: summary.cycleDays })}
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={() => {
+                if (cycle.hasNextCycle) {
+                  triggerLightHaptic();
+                  setActionError('');
+                  setCycleDate(cycle.nextCycleDate);
+                }
+              }}
+              disabled={!cycle.hasNextCycle}
+              accessibilityRole="button"
+              accessibilityLabel={t.common.next}
+              style={({ pressed }) => [
+                styles.cycleNavBtn,
+                !cycle.hasNextCycle && styles.disabledNavBtn,
+                { opacity: !cycle.hasNextCycle ? 0.42 : pressed ? 0.78 : 1 },
+              ]}
+            >
+              <Text
+                style={{
+                  fontFamily: fonts.semiBold,
+                  fontSize: type.small,
+                  lineHeight: getLineHeight(type.small, language),
+                  color: COLORS.textOnBlue,
+                }}
+              >
+                {t.common.next}
+              </Text>
+              <View style={styles.flipChevron}>
+                <BackArrowIcon color={COLORS.textOnBlue} size={15} />
+              </View>
+            </Pressable>
+          </View>
+
+          {/* Giant Salary Hero Display */}
+          <View style={styles.heroAmountBlock}>
+            <View style={styles.heroLabelRow}>
+              <Text
+                style={{
+                  fontFamily: fonts.semiBold,
+                  fontSize: type.body - 1,
+                  lineHeight: getLineHeight(type.body - 1, language),
+                  color: COLORS.textOnBlueMuted,
+                  flexShrink: 1,
+                }}
+              >
+                {heroLabel}
+              </Text>
+
+              <View
+                style={[
+                  styles.statePill,
+                  {
+                    backgroundColor: stateBadgeBg,
+                    borderColor: stateBadgeBorder,
+                  },
+                ]}
+              >
+                {isPaid ? (
+                  <MaterialIcons name="check-circle" size={14} color={stateBadgeTextColor} />
+                ) : isOwesState ? (
+                  <MaterialIcons name="error-outline" size={14} color={stateBadgeTextColor} />
+                ) : null}
+                <Text
+                  style={{
+                    fontFamily: fonts.bold,
+                    fontSize: type.micro,
+                    lineHeight: getLineHeight(type.micro, language),
+                    color: stateBadgeTextColor,
+                  }}
+                >
+                  {stateBadgeText}
+                </Text>
+              </View>
+            </View>
+
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+              style={[
+                TABULAR_NUMS,
+                {
+                  fontFamily: fonts.extraBold,
+                  fontSize: heroMoneySize,
+                  lineHeight: Math.ceil(heroMoneySize * 1.05),
+                  color: heroNumberColor,
+                  letterSpacing: -2,
+                  marginTop: 4,
+                },
+              ]}
+            >
+              {formatRupees(heroAmount)}
             </Text>
-          </Pressable>
+
+            {isPaid && settlement ? (
+              <Text
+                style={{
+                  fontFamily: fonts.medium,
+                  fontSize: type.small,
+                  lineHeight: getLineHeight(type.small, language),
+                  color: '#DDF0E2',
+                  marginTop: 4,
+                }}
+              >
+                {formatTemplate(t.workerDetail.paidOnMethod, {
+                  date: formatDateShort(settlement.paidOn, { includeYear: true, language }),
+                  method: t.paymentMethods[settlement.method] || settlement.method,
+                })}
+              </Text>
+            ) : !isPaid && summary.isCycleRunning ? (
+              <View style={styles.runningHeroMeta}>
+                <Text
+                  style={{
+                    fontFamily: fonts.regular,
+                    fontSize: type.small,
+                    lineHeight: getLineHeight(type.small, language),
+                    color: COLORS.textOnBlueMuted,
+                  }}
+                >
+                  {t.workerDetail.runningNote}
+                </Text>
+                {summary.daysToDate > 0 ? (
+                  <View style={styles.earnedTodayChip}>
+                    <MaterialIcons name="today" size={15} color={COLORS.marigold} />
+                    <Text
+                      style={[
+                        TABULAR_NUMS,
+                        {
+                          fontFamily: fonts.semiBold,
+                          fontSize: type.small,
+                          lineHeight: getLineHeight(type.small, language),
+                          color: COLORS.textOnBlue,
+                        },
+                      ]}
+                    >
+                      {formatTemplate(t.workerDetail.earnedSoFar, {
+                        days: summary.daysToDate,
+                        amount: formatRupees(summary.earnedToDate),
+                      })}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
         </View>
 
-        {worker.weeklyOff !== null && worker.weeklyOff !== undefined || worker.leftDate || worker.mobile ? (
-          <View style={styles.profileFooter}>
-            {worker.weeklyOff !== null && worker.weeklyOff !== undefined ? (
-              <View style={styles.metaPill}>
-                <MaterialIcons name="weekend" size={15} color={COLORS.secondaryInk} />
-                <Text style={[styles.metaPillText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+        {/* Body Content (Overlapping Receipt + Register + History) */}
+        <Animated.View style={[styles.bodySheet, sheetAnimatedStyle]}>
+          {/* Overlapping Receipt Card */}
+          <View style={[styles.receiptCard, SHADOW.receipt]}>
+            {slowRequest && !loading ? (
+              <View style={styles.bannerGap}>
+                <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
+              </View>
+            ) : null}
+
+            {actionError ? (
+              <View style={styles.bannerGap}>
+                <InlineBanner tone="error" message={actionError} />
+              </View>
+            ) : null}
+
+            {summary.carryForwardAmount > 0 ? (
+              <View style={styles.bannerGap}>
+                <InlineBanner
+                  tone="warning"
+                  message={formatTemplate(t.workerDetail.carriedNote, {
+                    amount: formatRupees(summary.carryForwardAmount),
+                  })}
+                />
+              </View>
+            ) : null}
+
+            {summary.workerOwes > 0 ? (
+              <View style={styles.bannerGap}>
+                <InlineBanner tone="error" message={t.workerDetail.workerOwesNote} />
+              </View>
+            ) : null}
+
+            <Text
+              style={{
+                fontFamily: fonts.bold,
+                fontSize: type.body,
+                lineHeight: getLineHeight(type.body, language),
+                color: COLORS.ink,
+                marginBottom: 8,
+              }}
+            >
+              {t.workerDetail.workingHeading}
+            </Text>
+
+            <View style={styles.receiptRow}>
+              <Text
+                style={[
+                  styles.receiptKey,
+                  {
+                    fontFamily: fonts.regular,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                  },
+                ]}
+              >
+                {formatTemplate(t.workerDetail.fullSalary, { days: summary.cycleDays })}
+              </Text>
+              <Text
+                style={[
+                  styles.receiptVal,
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                  },
+                ]}
+              >
+                {formatRupees(summary.monthlySalary)}
+              </Text>
+            </View>
+
+            <View style={[styles.receiptRow, styles.receiptRowDivider]}>
+              <Text
+                style={[
+                  styles.receiptKey,
+                  {
+                    fontFamily: fonts.regular,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                  },
+                ]}
+              >
+                {formatTemplate(t.workerDetail.perDayRateRow, {
+                  salary: formatRupees(summary.monthlySalary),
+                  days: summary.cycleDays,
+                })}
+              </Text>
+              <Text
+                style={[
+                  styles.receiptVal,
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                  },
+                ]}
+              >
+                {formatTemplate(t.workerDetail.perDayRateVal, {
+                  rate: formatPerDayRate(summary.monthlySalary, summary.cycleDays),
+                })}
+              </Text>
+            </View>
+
+            <View style={[styles.receiptRow, styles.receiptRowDivider]}>
+              <Text
+                style={[
+                  styles.receiptKey,
+                  {
+                    fontFamily: fonts.regular,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                  },
+                ]}
+              >
+                {t.workerDetail.workedDaysRow}
+              </Text>
+              <Text
+                style={[
+                  styles.receiptVal,
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                  },
+                ]}
+              >
+                {formatTemplate(t.workerDetail.workedDaysVal, {
+                  employed: summary.employedDays,
+                  total: summary.cycleDays,
+                })}
+              </Text>
+            </View>
+
+            {summary.notEmployedDays > 0 ? (
+              <View style={[styles.receiptRow, styles.receiptRowDivider]}>
+                <Text
+                  style={[
+                    styles.receiptKey,
+                    {
+                      fontFamily: fonts.regular,
+                      fontSize: type.label,
+                      lineHeight: getLineHeight(type.label, language),
+                    },
+                  ]}
+                >
+                  {t.workerDetail.daysNotEmployed}
+                </Text>
+                <Text
+                  style={[
+                    styles.receiptVal,
+                    TABULAR_NUMS,
+                    {
+                      fontFamily: fonts.semiBold,
+                      fontSize: type.label,
+                      lineHeight: getLineHeight(type.label, language),
+                    },
+                  ]}
+                >
+                  {formatTemplate(t.workerDetail.daysUnit, { count: summary.notEmployedDays })}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={[styles.receiptRow, styles.receiptRowDivider]}>
+              <Text
+                style={[
+                  styles.receiptKey,
+                  {
+                    fontFamily: fonts.regular,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: summary.absentCount > 0 ? COLORS.absent : COLORS.secondaryInk,
+                  },
+                ]}
+              >
+                {t.workerDetail.absentDays}
+              </Text>
+              <Text
+                style={[
+                  styles.receiptVal,
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: summary.absentCount > 0 ? COLORS.absent : COLORS.ink,
+                  },
+                ]}
+              >
+                {formatTemplate(t.workerDetail.daysUnit, { count: summary.absentCount })}
+              </Text>
+            </View>
+
+            <View style={[styles.receiptRow, styles.receiptRowDivider]}>
+              <Text
+                style={[
+                  styles.receiptKey,
+                  {
+                    fontFamily: fonts.regular,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: summary.halfCount > 0 ? COLORS.half : COLORS.secondaryInk,
+                  },
+                ]}
+              >
+                {t.workerDetail.halfDays}
+              </Text>
+              <Text
+                style={[
+                  styles.receiptVal,
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: summary.halfCount > 0 ? COLORS.half : COLORS.ink,
+                  },
+                ]}
+              >
+                {formatTemplate(t.workerDetail.daysUnit, { count: summary.halfCount })}
+              </Text>
+            </View>
+
+            <View style={[styles.receiptRow, styles.receiptRowDivider]}>
+              <Text
+                style={[
+                  styles.receiptKey,
+                  {
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: COLORS.ink,
+                  },
+                ]}
+              >
+                {formatTemplate(t.workerDetail.earnedPay, {
+                  paid: summary.paidDays,
+                  total: summary.cycleDays,
+                })}
+              </Text>
+              <Text
+                style={[
+                  styles.receiptVal,
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.bold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                  },
+                ]}
+              >
+                {formatRupees(summary.earnedSalary)}
+              </Text>
+            </View>
+
+            <View style={[styles.receiptRow, styles.receiptRowDivider]}>
+              <Text
+                style={[
+                  styles.receiptKey,
+                  {
+                    fontFamily: fonts.regular,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: summary.advancesTotal > 0 ? COLORS.absent : COLORS.secondaryInk,
+                  },
+                ]}
+              >
+                {t.workerDetail.advanceRow}
+              </Text>
+              <Text
+                style={[
+                  styles.receiptVal,
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.bold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: COLORS.absent,
+                  },
+                ]}
+              >
+                -{formatRupees(summary.advancesTotal)}
+              </Text>
+            </View>
+
+            <View style={[styles.receiptRow, styles.receiptRowDivider]}>
+              <Text
+                style={[
+                  styles.receiptKey,
+                  {
+                    fontFamily: fonts.regular,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: summary.extrasTotal > 0 ? COLORS.present : COLORS.secondaryInk,
+                  },
+                ]}
+              >
+                {t.workerDetail.extraRow}
+              </Text>
+              <Text
+                style={[
+                  styles.receiptVal,
+                  TABULAR_NUMS,
+                  {
+                    fontFamily: fonts.bold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: COLORS.present,
+                  },
+                ]}
+              >
+                +{formatRupees(summary.extrasTotal)}
+              </Text>
+            </View>
+
+            <DashedReceiptDivider width={winWidth - 68} />
+
+            <View style={styles.totalRow}>
+              <Text
+                style={{
+                  fontFamily: fonts.extraBold,
+                  fontSize: type.workerName,
+                  lineHeight: getLineHeight(type.workerName, language),
+                  color: COLORS.ink,
+                  flex: 1,
+                }}
+              >
+                {isOwesState ? t.workerDetail.workerOwes : t.workerDetail.totalRow}
+              </Text>
+
+              <View style={styles.doubleUnderlineWrap}>
+                <Text
+                  style={[
+                    TABULAR_NUMS,
+                    {
+                      fontFamily: fonts.extraBold,
+                      fontSize: type.workerName,
+                      lineHeight: getLineHeight(type.workerName, language),
+                      color: receiptTotalColor,
+                    },
+                  ]}
+                >
+                  {formatRupees(heroAmount)}
+                </Text>
+                <View style={styles.doubleLinePrimary} />
+                <View style={styles.doubleLineSecondary} />
+              </View>
+            </View>
+
+            {!isPaid ? (
+              <View style={styles.receiptActions}>
+                <View style={styles.quickMoneyRow}>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setEntryError('');
+                      setEntryModalType('advance');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.workerDetail.addAdvance}
+                    style={({ pressed }) => [
+                      styles.quickMoneyPill,
+                      {
+                        backgroundColor: COLORS.absentTint,
+                        borderColor: COLORS.dangerBorder,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                  >
+                    <MaterialIcons name="remove-circle-outline" size={18} color={COLORS.absent} />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      style={{
+                        color: COLORS.absent,
+                        fontFamily: fonts.bold,
+                        fontSize: type.label,
+                        lineHeight: getLineHeight(type.label, language),
+                      }}
+                    >
+                      {t.workerDetail.addAdvance}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setEntryError('');
+                      setEntryModalType('extra');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.workerDetail.addExtra}
+                    style={({ pressed }) => [
+                      styles.quickMoneyPill,
+                      {
+                        backgroundColor: COLORS.presentTint,
+                        borderColor: COLORS.present,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                  >
+                    <MaterialIcons name="add-circle-outline" size={18} color={COLORS.present} />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      style={{
+                        color: COLORS.present,
+                        fontFamily: fonts.bold,
+                        fontSize: type.label,
+                        lineHeight: getLineHeight(type.label, language),
+                      }}
+                    >
+                      {t.workerDetail.addExtra}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {!worker.leftDate ? (
+                  <PrimaryButton
+                    label={t.workerDetail.settleLeftButton}
+                    onPress={() => {
+                      setSettleLeftError('');
+                      setSettleLeftVisible(true);
+                    }}
+                    variant="soft"
+                    size="sm"
+                    disabled={busyAction}
+                    icon="person-off"
+                  />
+                ) : null}
+
+                {!canMarkPaid && markPaidBlockedReason ? (
+                  <Text
+                    style={{
+                      fontFamily: fonts.medium,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                      color: COLORS.secondaryInk,
+                      textAlign: 'center',
+                      marginTop: 2,
+                    }}
+                  >
+                    {markPaidBlockedReason}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+
+          {/* Month Register Card */}
+          <View style={[styles.sectionCard, SHADOW.card]}>
+            <View style={styles.sectionHeaderRow}>
+              <Text
+                style={{
+                  fontFamily: fonts.extraBold,
+                  fontSize: type.workerName - 1,
+                  lineHeight: getLineHeight(type.workerName - 1, language),
+                  color: COLORS.ink,
+                  flex: 1,
+                }}
+              >
+                {t.workerDetail.calendarHeading}
+              </Text>
+              {worker.weeklyOff !== null && worker.weeklyOff !== undefined ? (
+                <Text
+                  style={{
+                    fontFamily: fonts.medium,
+                    fontSize: type.micro,
+                    lineHeight: getLineHeight(type.micro, language),
+                    color: COLORS.secondaryInk,
+                  }}
+                >
                   {formatTemplate(t.workers.weeklyOffValue, {
                     day: t.daysFull[worker.weeklyOff],
                   })}
                 </Text>
-              </View>
-            ) : null}
-
-            {worker.leftDate ? (
-              <View style={[styles.metaPill, { backgroundColor: COLORS.absentTint }]}>
-                <MaterialIcons name="person-off" size={15} color={COLORS.absent} />
-                <Text style={[styles.metaPillText, { color: COLORS.absent, fontFamily: fonts.bold, fontSize: type.caption }]}>
-                  {formatTemplate(t.workers.leftOn, {
-                    date: formatDateShort(worker.leftDate, { includeYear: true, language }),
-                  })}
-                </Text>
-              </View>
-            ) : null}
-
-            {worker.mobile ? (
-              <>
-                <Pressable
-                  onPress={handleCallWorker}
-                  style={({ pressed }) => [
-                    styles.contactPill,
-                    { backgroundColor: COLORS.primaryTint, opacity: pressed ? 0.75 : 1 },
-                  ]}
-                >
-                  <MaterialIcons name="call" size={16} color={COLORS.primary} />
-                  <Text style={[styles.contactPillText, { color: COLORS.primary, fontFamily: fonts.bold, fontSize: type.caption }]}>
-                    {t.workerDetail.callWorker}
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={handleWhatsAppSlip}
-                  style={({ pressed }) => [
-                    styles.contactPill,
-                    { backgroundColor: COLORS.presentTint, opacity: pressed ? 0.75 : 1 },
-                  ]}
-                >
-                  <MaterialIcons name="chat" size={16} color={COLORS.whatsapp} />
-                  <Text style={[styles.contactPillText, { color: COLORS.whatsapp, fontFamily: fonts.bold, fontSize: type.caption }]}>
-                    {t.workerDetail.whatsappWorker}
-                  </Text>
-                </Pressable>
-              </>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
-
-      {slowRequest && !loading ? (
-        <View style={styles.gap}>
-          <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
-        </View>
-      ) : null}
-
-      {actionError ? (
-        <View style={styles.gap}>
-          <InlineBanner tone="error" message={actionError} />
-        </View>
-      ) : null}
-
-      {/* Cycle Switcher */}
-      <View style={styles.cycleBar}>
-        <Pressable
-          onPress={() => {
-            if (cycle.hasPreviousCycle) {
-              setActionError('');
-              setCycleDate(cycle.previousCycleDate);
-            }
-          }}
-          disabled={!cycle.hasPreviousCycle}
-          accessibilityRole="button"
-          style={[styles.cycleArrowBtn, !cycle.hasPreviousCycle && styles.disabledOpacity]}
-        >
-          <MaterialIcons name="chevron-left" size={20} color={COLORS.primary} />
-          <Text style={[styles.cycleArrowLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-            {t.common.prev}
-          </Text>
-        </Pressable>
-
-        <View style={styles.cycleCenter}>
-          <Text style={[styles.cycleRangeText, { fontFamily: fonts.bold, fontSize: type.body }]}>
-            {cycleRangeText}
-          </Text>
-          <View style={[styles.cycleStatusPill, { backgroundColor: cycleStatusBg }]}>
-            <Text style={[styles.cycleBadgeText, TABULAR_NUMS, { color: cycleStatusColor, fontFamily: fonts.bold, fontSize: type.caption }]}>
-              {cycleStatusText} • {formatTemplate(t.workerDetail.cycleDaysCount, { days: summary.cycleDays })}
-            </Text>
-          </View>
-        </View>
-
-        <Pressable
-          onPress={() => {
-            if (cycle.hasNextCycle) {
-              setActionError('');
-              setCycleDate(cycle.nextCycleDate);
-            }
-          }}
-          disabled={!cycle.hasNextCycle}
-          accessibilityRole="button"
-          style={[styles.cycleArrowBtn, !cycle.hasNextCycle && styles.disabledOpacity]}
-        >
-          <Text style={[styles.cycleArrowLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-            {t.common.next}
-          </Text>
-          <MaterialIcons name="chevron-right" size={20} color={COLORS.primary} />
-        </Pressable>
-      </View>
-
-      {/* Financial Ledger Section */}
-      <View style={styles.sectionBox}>
-        <View style={styles.heroHeaderRow}>
-          <Text style={[styles.heroLabel, { fontFamily: fonts.bold, fontSize: type.caption }]}>
-            {heroLabel}
-          </Text>
-          <Pressable
-            onPress={handleShareSlip}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.slipPillBtn, { opacity: pressed ? 0.75 : 1 }]}
-          >
-            <MaterialIcons name="share" size={16} color={COLORS.primary} />
-            <Text style={[styles.slipPillText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
-              {t.workerDetail.slipBtn}
-            </Text>
-          </Pressable>
-        </View>
-
-        <Text style={[styles.heroMoney, TABULAR_NUMS, { color: heroColor, fontFamily: fonts.bold, fontSize: type.money }]}>
-          {formatRupees(heroAmount)}
-        </Text>
-
-        {isPaid && settlement ? (
-          <Text style={[styles.heroNote, { fontFamily: fonts.medium, fontSize: type.caption }]}>
-            {formatTemplate(t.workerDetail.paidOnMethod, {
-              date: formatDateShort(settlement.paidOn, { includeYear: true, language }),
-              method: t.paymentMethods[settlement.method] || settlement.method,
-            })}
-          </Text>
-        ) : !isPaid && summary.isCycleRunning ? (
-          <View>
-            <Text style={[styles.heroNote, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-              {t.workerDetail.runningNote}
-            </Text>
-            {summary.daysToDate > 0 ? (
-              <View style={styles.earnedSoFarPill}>
-                <MaterialIcons name="today" size={16} color={COLORS.primary} />
-                <Text
-                  style={[
-                    styles.earnedSoFarText,
-                    TABULAR_NUMS,
-                    { fontFamily: fonts.bold, fontSize: type.caption },
-                  ]}
-                >
-                  {formatTemplate(t.workerDetail.earnedSoFar, {
-                    days: summary.daysToDate,
-                    amount: formatRupees(summary.earnedToDate),
-                  })}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {summary.carryForwardAmount > 0 ? (
-          <View style={styles.noteGap}>
-            <InlineBanner
-              tone="warning"
-              message={formatTemplate(t.workerDetail.carriedNote, {
-                amount: formatRupees(summary.carryForwardAmount),
-              })}
-            />
-          </View>
-        ) : null}
-
-        {summary.workerOwes > 0 ? (
-          <View style={styles.noteGap}>
-            <InlineBanner tone="error" message={t.workerDetail.workerOwesNote} />
-          </View>
-        ) : null}
-
-        {!isPaid ? (
-          <View style={styles.quickMoneyRow}>
-            <Pressable
-              onPress={() => {
-                setEntryError('');
-                setEntryModalType('advance');
-              }}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.quickMoneyPill,
-                { backgroundColor: COLORS.absentTint, borderColor: COLORS.absent, opacity: pressed ? 0.8 : 1 },
-              ]}
-            >
-              <MaterialIcons name="remove-circle-outline" size={18} color={COLORS.absent} />
-              <Text style={[styles.quickMoneyText, { color: COLORS.absent, fontFamily: fonts.bold, fontSize: type.label }]}>
-                {t.workerDetail.addAdvance}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                setEntryError('');
-                setEntryModalType('extra');
-              }}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.quickMoneyPill,
-                { backgroundColor: COLORS.presentTint, borderColor: COLORS.present, opacity: pressed ? 0.8 : 1 },
-              ]}
-            >
-              <MaterialIcons name="add-circle-outline" size={18} color={COLORS.present} />
-              <Text style={[styles.quickMoneyText, { color: COLORS.present, fontFamily: fonts.bold, fontSize: type.label }]}>
-                {t.workerDetail.addExtra}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* Line-by-line Salary Working */}
-        <Text style={[styles.workingHeading, { fontFamily: fonts.bold, fontSize: type.title }]}>
-          {t.workerDetail.workingHeading}
-        </Text>
-
-        <View style={styles.workingRow}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {formatTemplate(t.workerDetail.fullSalary, { days: summary.cycleDays })}
-          </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-            {formatRupees(summary.monthlySalary)}
-          </Text>
-        </View>
-
-        <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {formatTemplate(t.workerDetail.perDayRateRow, {
-              salary: formatRupees(summary.monthlySalary),
-              days: summary.cycleDays,
-            })}
-          </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-            {formatTemplate(t.workerDetail.perDayRateVal, {
-              rate: formatPerDayRate(summary.monthlySalary, summary.cycleDays),
-            })}
-          </Text>
-        </View>
-
-        <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {t.workerDetail.workedDaysRow}
-          </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-            {formatTemplate(t.workerDetail.workedDaysVal, {
-              employed: summary.employedDays,
-              total: summary.cycleDays,
-            })}
-          </Text>
-        </View>
-
-        {summary.notEmployedDays > 0 ? (
-          <View style={[styles.workingRow, styles.rowBorder]}>
-            <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
-              {t.workerDetail.daysNotEmployed}
-            </Text>
-            <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-              {formatTemplate(t.workerDetail.daysUnit, { count: summary.notEmployedDays })}
-            </Text>
-          </View>
-        ) : null}
-
-        <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {t.workerDetail.absentDays}
-          </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-            {formatTemplate(t.workerDetail.daysUnit, { count: summary.absentCount })}
-          </Text>
-        </View>
-
-        <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {t.workerDetail.halfDays}
-          </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-            {formatTemplate(t.workerDetail.daysUnit, { count: summary.halfCount })}
-          </Text>
-        </View>
-
-        <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.medium, fontSize: type.body }]}>
-            {formatTemplate(t.workerDetail.earnedPay, {
-              paid: summary.paidDays,
-              total: summary.cycleDays,
-            })}
-          </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.body }]}>
-            {formatRupees(summary.earnedSalary)}
-          </Text>
-        </View>
-
-        <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {t.workerDetail.advanceRow}
-          </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.body }]}>
-            -{formatRupees(summary.advancesTotal)}
-          </Text>
-        </View>
-
-        <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {t.workerDetail.extraRow}
-          </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.semiBold, fontSize: type.body }]}>
-            +{formatRupees(summary.extrasTotal)}
-          </Text>
-        </View>
-
-        <View style={[styles.workingRow, styles.totalRowBorder]}>
-          <Text style={[styles.totalKey, { fontFamily: fonts.bold, fontSize: type.body + 1 }]}>
-            {summary.workerOwes > 0 ? t.workerDetail.workerOwes : heroLabel}
-          </Text>
-          <Text style={[styles.totalVal, TABULAR_NUMS, { color: heroColor, fontFamily: fonts.bold, fontSize: type.title }]}>
-            {formatRupees(heroAmount)}
-          </Text>
-        </View>
-
-        {!isPaid ? (
-          <View style={styles.actionStack}>
-            <PrimaryButton
-              label={t.workerDetail.markAsPaid}
-              onPress={handlePressMarkPaid}
-              disabled={!canMarkPaid || busyAction}
-              icon="payments"
-            />
-
-            {!worker.leftDate ? (
-              <PrimaryButton
-                label={t.workerDetail.settleLeftButton}
-                onPress={() => {
-                  setSettleLeftError('');
-                  setSettleLeftVisible(true);
-                }}
-                variant="soft"
-                size="sm"
-                disabled={busyAction}
-                icon="person-off"
-              />
-            ) : null}
-
-            {!canMarkPaid && markPaidBlockedReason ? (
-              <Text style={[styles.blockedHint, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-                {markPaidBlockedReason}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
-
-      {/* Month Register Calendar */}
-      <View style={styles.sectionBox}>
-        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
-          {t.workerDetail.calendarHeading}
-        </Text>
-        <Text style={[styles.sectionHint, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-          {isPaid ? t.workerDetail.calendarPaidLocked : t.workerDetail.calendarTapHint}
-        </Text>
-
-        {!isPaid && unmarkedFillTargets.length > 0 ? (
-          <Pressable
-            onPress={handleFillUnmarkedPresent}
-            disabled={busyAction}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.fillPresentBtn,
-              { opacity: busyAction ? 0.5 : pressed ? 0.8 : 1 },
-            ]}
-          >
-            <MaterialIcons name="done-all" size={18} color={COLORS.present} />
-            <Text style={[styles.fillPresentText, { fontFamily: fonts.bold, fontSize: type.label }]}>
-              {formatTemplate(t.workerDetail.markRestPresent, {
-                count: unmarkedFillTargets.length,
-              })}
-            </Text>
-          </Pressable>
-        ) : null}
-
-        <View style={styles.weekHeaderRow}>
-          {t.daysShort.map((d) => (
-            <View key={d} style={styles.weekHeaderCell}>
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-                style={[styles.weekHeaderText, { fontFamily: fonts.bold, fontSize: type.caption }]}
-              >
-                {d}
-              </Text>
+              ) : null}
             </View>
-          ))}
-        </View>
 
-        {weeks.map((week, wIdx) => (
-          <View key={wIdx} style={styles.weekRow}>
-            {week.map((day, cIdx) => {
-              if (!day) {
-                return <View key={`blank-${cIdx}`} style={styles.dayCellBlank} />;
-              }
-              const dayNum = Number(day.date.slice(8, 10));
-              const showMonth = dayNum === 1 || day.date === cycle.cycleStart;
-              const dateLabel = showMonth ? formatDateShort(day.date, { language }) : String(dayNum);
-              const stamp = day.status ? t.statusStamps[day.status] : '·';
-              const statusColor = day.status ? STATUS_COLORS[day.status] : COLORS.mutedInk;
-              const bg = !day.isEmployed
-                ? '#ECE7DB'
-                : day.status
-                  ? STATUS_TINTS[day.status]
-                  : day.isWeeklyOff
-                    ? COLORS.rowAlt
-                    : COLORS.surfaceElevated;
+            <Text
+              style={{
+                fontFamily: fonts.regular,
+                fontSize: type.small,
+                lineHeight: getLineHeight(type.small, language),
+                color: COLORS.secondaryInk,
+                marginTop: 2,
+                marginBottom: 12,
+              }}
+            >
+              {isPaid ? t.workerDetail.calendarPaidLocked : t.workerDetail.calendarTapHint}
+            </Text>
 
-              return (
-                <Pressable
-                  key={day.date}
-                  disabled={!day.isEmployed}
-                  onPress={() => {
-                    if (isPaid) {
-                      setActionError(t.workerDetail.calendarPaidLocked);
-                      return;
-                    }
-                    setActionError('');
-                    setSelectedDay(day);
+            {!isPaid && unmarkedFillTargets.length > 0 ? (
+              <Pressable
+                onPress={handleFillUnmarkedPresent}
+                disabled={busyAction}
+                accessibilityRole="button"
+                accessibilityLabel={formatTemplate(t.workerDetail.markRestPresent, {
+                  count: unmarkedFillTargets.length,
+                })}
+                style={({ pressed }) => [
+                  styles.fillPresentBtn,
+                  { opacity: busyAction ? 0.5 : pressed ? 0.8 : 1 },
+                ]}
+              >
+                <MaterialIcons name="done-all" size={18} color={COLORS.present} />
+                <Text
+                  style={{
+                    fontFamily: fonts.bold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: COLORS.present,
+                    flexShrink: 1,
                   }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${formatDateShort(day.date, { language })} ${day.status || ''}`}
-                  style={({ pressed }) => [
-                    styles.dayCell,
-                    {
-                      backgroundColor: bg,
-                      borderColor:
-                        day.date === today
-                          ? COLORS.primary
-                          : day.status
-                            ? statusColor
-                            : COLORS.border,
-                      borderWidth: day.date === today ? 2 : 1,
-                      opacity: !day.isEmployed ? 0.45 : pressed ? 0.72 : 1,
-                    },
-                  ]}
                 >
+                  {formatTemplate(t.workerDetail.markRestPresent, {
+                    count: unmarkedFillTargets.length,
+                  })}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <View style={styles.weekHeaderRow}>
+              {t.daysShort.map((d) => (
+                <View key={d} style={styles.weekHeaderCell}>
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.75}
-                    style={[styles.dayDateText, TABULAR_NUMS, { fontFamily: fonts.medium, fontSize: type.caption }]}
+                    minimumFontScale={0.78}
+                    style={{
+                      fontFamily: fonts.bold,
+                      fontSize: type.micro,
+                      lineHeight: getLineHeight(type.micro, language),
+                      color: COLORS.secondaryInk,
+                    }}
                   >
-                    {dateLabel}
+                    {d}
                   </Text>
-                  <Text
-                    style={[
-                      styles.dayStampText,
-                      {
-                        color: statusColor,
-                        fontFamily: day.status ? fonts.bold : fonts.regular,
-                        fontSize: type.body,
-                      },
-                    ]}
-                  >
-                    {day.isEmployed ? stamp : ''}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
-
-        {/* Legend (symbol + text + swatch color) */}
-        <View style={styles.legendWrap}>
-          {[
-            { key: 'present', color: COLORS.present },
-            { key: 'half', color: COLORS.half },
-            { key: 'absent', color: COLORS.absent },
-            { key: 'paid_leave', color: COLORS.paidLeave },
-            { key: 'holiday', color: COLORS.holiday },
-          ].map((item) => (
-            <View key={item.key} style={styles.legendChip}>
-              <View style={[styles.legendDot, { backgroundColor: item.color }]} />
-              <Text style={[styles.legendItemText, { fontFamily: fonts.medium, fontSize: type.caption }]}>
-                {t.statusStamps[item.key]} {t.statuses[item.key]}
-              </Text>
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
-        <Text style={[styles.legendSubText, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-          {t.workerDetail.weeklyOffLegend}
-        </Text>
-      </View>
 
-      {/* Entries in this cycle */}
-      <View style={styles.sectionBox}>
-        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
-          {t.workerDetail.entriesHeading}
-        </Text>
+            {weeks.map((week, wIdx) => (
+              <View key={wIdx} style={styles.weekRow}>
+                {week.map((day, cIdx) => {
+                  if (!day) {
+                    return <View key={`blank-${cIdx}`} style={styles.dayCellBlank} />;
+                  }
+                  const dayNum = Number(day.date.slice(8, 10));
+                  const showMonth = dayNum === 1 || day.date === cycle.cycleStart;
+                  const dateLabel = showMonth
+                    ? formatDateShort(day.date, { language })
+                    : String(dayNum);
+                  const isAbsentSolid = day.isEmployed && day.status === 'absent';
+                  const stamp = day.status ? t.statusStamps[day.status] : '·';
+                  const statusColor = isAbsentSolid
+                    ? COLORS.surface
+                    : day.status
+                      ? STATUS_COLORS[day.status]
+                      : COLORS.secondaryInk;
+                  const bg = !day.isEmployed
+                    ? COLORS.holidayTint
+                    : isAbsentSolid
+                      ? COLORS.absent
+                      : day.status
+                        ? STATUS_TINTS[day.status]
+                        : day.isWeeklyOff
+                          ? COLORS.page
+                          : COLORS.surfaceElevated;
+                  const dateNumColor = isAbsentSolid
+                    ? '#FBDAD4'
+                    : day.isEmployed
+                      ? COLORS.secondaryInk
+                      : COLORS.secondaryInk;
 
-        {entries.length === 0 ? (
-          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {t.workerDetail.noEntries}
-          </Text>
-        ) : (
-          entries.map((entry, idx) => {
-            const isAdvance = entry.type === 'advance';
-            return (
-              <View
-                key={entry.id}
-                style={[styles.entryRow, idx > 0 && styles.rowBorder]}
-              >
-                <View style={styles.entryMain}>
-                  <Text
-                    style={[
-                      styles.entryAmount,
-                      TABULAR_NUMS,
-                      {
-                        color: isAdvance ? COLORS.absent : COLORS.present,
-                        fontFamily: fonts.bold,
-                        fontSize: type.body,
-                      },
-                    ]}
-                  >
-                    {isAdvance ? t.workerDetail.advanceRow : t.workerDetail.extraRow}:{' '}
-                    {formatRupees(entry.amount)}
-                  </Text>
-                  <Text style={[styles.entryMeta, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-                    {formatDateShort(entry.date, { includeYear: true, language })}
-                    {entry.note ? ` • ${entry.note}` : ''}
-                  </Text>
-                  {entry.carriedFrom ? (
-                    <Text style={[styles.carriedTag, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                      {t.workerDetail.carriedFromBadge}
-                    </Text>
-                  ) : null}
-                </View>
-
-                {!isPaid && !entry.carriedFrom ? (
-                  <Pressable
-                    onPress={() => confirmDeleteEntry(entry)}
-                    disabled={busyAction}
-                    accessibilityRole="button"
-                    accessibilityLabel={t.common.delete}
-                    style={styles.smallDangerPill}
-                  >
-                    <MaterialIcons name="delete-outline" size={18} color={COLORS.absent} />
-                    <Text style={[styles.smallDangerText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                      {t.common.delete}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
-          })
-        )}
-      </View>
-
-      {/* Past Payments */}
-      <View style={styles.sectionBox}>
-        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
-          {t.workerDetail.pastPaymentsHeading}
-        </Text>
-
-        {settlements.length === 0 ? (
-          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular, fontSize: type.body }]}>
-            {t.workerDetail.noPastPayments}
-          </Text>
-        ) : (
-          settlements.map((item, idx) => {
-            const range = `${formatDateShort(item.cycleStart, { language })} – ${formatDateShort(item.cycleEnd, { includeYear: true, language })}`;
-            const carryAmt = item.breakdown?.carryForwardAmount || 0;
-            const owesAmt = item.breakdown?.workerOwes || 0;
-            return (
-              <View
-                key={item.id}
-                style={[styles.settlementRow, idx > 0 && styles.rowBorder]}
-              >
-                <View style={styles.settlementMain}>
-                  <Text style={[styles.settlementRange, { fontFamily: fonts.bold, fontSize: type.body }]}>
-                    {range}
-                  </Text>
-                  <Text style={[styles.settlementAmount, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.body }]}>
-                    {formatRupees(item.payable)}
-                    {carryAmt > 0
-                      ? ` (${formatTemplate(t.workerDetail.carriedShort, { amount: formatRupees(carryAmt) })})`
-                      : owesAmt > 0
-                        ? ` (${t.workerDetail.workerOwes} ${formatRupees(owesAmt)})`
-                        : ''}
-                  </Text>
-                  <Text style={[styles.settlementMeta, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-                    {formatTemplate(t.workerDetail.paidOnMethod, {
-                      date: formatDateShort(item.paidOn, { includeYear: true, language }),
-                      method: t.paymentMethods[item.method] || item.method,
-                    })}
-                  </Text>
-                </View>
-
-                <View style={styles.settlementActions}>
-                  <Pressable
-                    onPress={() => setCycleDate(item.cycleStart)}
-                    style={styles.smallPrimaryBtn}
-                  >
-                    <MaterialIcons name="visibility" size={17} color={COLORS.primary} />
-                    <Text style={[styles.smallPrimaryText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                      {t.workerDetail.viewCycle}
-                    </Text>
-                  </Pressable>
-
-                  {item.canReopen ? (
+                  return (
                     <Pressable
-                      onPress={() => confirmReopenSettlement(item)}
-                      disabled={busyAction}
-                      style={styles.smallDangerPill}
+                      key={day.date}
+                      disabled={!day.isEmployed}
+                      onPress={() => {
+                        if (isPaid) {
+                          setActionError(t.workerDetail.calendarPaidLocked);
+                          return;
+                        }
+                        triggerLightHaptic();
+                        setActionError('');
+                        setSelectedDay(day);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${formatDateShort(day.date, { language })} ${
+                        day.status ? t.statuses[day.status] : ''
+                      }`}
+                      style={({ pressed }) => [
+                        styles.dayCell,
+                        {
+                          backgroundColor: bg,
+                          borderColor:
+                            day.date === today
+                              ? COLORS.primary
+                              : isAbsentSolid
+                                ? COLORS.absent
+                                : day.status
+                                  ? STATUS_COLORS[day.status]
+                                  : COLORS.border,
+                          borderWidth: day.date === today ? 2 : 1,
+                          opacity: !day.isEmployed ? 0.45 : pressed ? 0.74 : 1,
+                        },
+                      ]}
                     >
-                      <MaterialIcons name="lock-open" size={17} color={COLORS.absent} />
-                      <Text style={[styles.smallDangerText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                        {t.workerDetail.reopen}
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.72}
+                        style={[
+                          TABULAR_NUMS,
+                          {
+                            fontFamily: fonts.medium,
+                            fontSize: type.micro,
+                            lineHeight: 14,
+                            color: dateNumColor,
+                          },
+                        ]}
+                      >
+                        {dateLabel}
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: day.status ? fonts.extraBold : fonts.regular,
+                          fontSize: type.label,
+                          lineHeight: 18,
+                          color: statusColor,
+                          marginTop: 1,
+                        }}
+                      >
+                        {day.isEmployed ? stamp : ''}
                       </Text>
                     </Pressable>
-                  ) : null}
-                </View>
+                  );
+                })}
               </View>
-            );
-          })
+            ))}
+
+            {/* All Five Marks Legend */}
+            <View style={styles.legendWrap}>
+              {[
+                { key: 'present', color: COLORS.present },
+                { key: 'half', color: COLORS.half },
+                { key: 'absent', color: COLORS.absent },
+                { key: 'paid_leave', color: COLORS.paidLeave },
+                { key: 'holiday', color: COLORS.holiday },
+              ].map((item) => (
+                <View key={item.key} style={styles.legendChip}>
+                  <View style={[styles.legendDot, { backgroundColor: item.color }]} />
+                  <Text
+                    style={{
+                      fontFamily: fonts.medium,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                      color: COLORS.ink,
+                    }}
+                  >
+                    {t.statusStamps[item.key]} {t.statuses[item.key]}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            <Text
+              style={{
+                fontFamily: fonts.regular,
+                fontSize: type.small,
+                lineHeight: getLineHeight(type.small, language),
+                color: COLORS.secondaryInk,
+                marginTop: 6,
+              }}
+            >
+              {t.workerDetail.weeklyOffLegend}
+            </Text>
+          </View>
+
+          {/* Advances & Extras History Card */}
+          <View style={[styles.sectionCard, SHADOW.card]}>
+            <Text
+              style={{
+                fontFamily: fonts.extraBold,
+                fontSize: type.workerName - 1,
+                lineHeight: getLineHeight(type.workerName - 1, language),
+                color: COLORS.ink,
+                marginBottom: 8,
+              }}
+            >
+              {t.workerDetail.entriesHeading}
+            </Text>
+
+            {entries.length === 0 ? (
+              <Text
+                style={{
+                  fontFamily: fonts.regular,
+                  fontSize: type.label,
+                  lineHeight: getLineHeight(type.label, language),
+                  color: COLORS.secondaryInk,
+                  paddingVertical: 4,
+                }}
+              >
+                {t.workerDetail.noEntries}
+              </Text>
+            ) : (
+              entries.map((entry, idx) => {
+                const isAdvance = entry.type === 'advance';
+                return (
+                  <View
+                    key={entry.id}
+                    style={[styles.entryRow, idx > 0 && styles.receiptRowDivider]}
+                  >
+                    <View style={styles.entryMain}>
+                      <Text
+                        style={[
+                          TABULAR_NUMS,
+                          {
+                            color: isAdvance ? COLORS.absent : COLORS.present,
+                            fontFamily: fonts.bold,
+                            fontSize: type.body,
+                            lineHeight: getLineHeight(type.body, language),
+                          },
+                        ]}
+                      >
+                        {isAdvance ? t.workerDetail.advanceRow : t.workerDetail.extraRow}:{' '}
+                        {formatRupees(entry.amount)}
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: fonts.regular,
+                          fontSize: type.small,
+                          lineHeight: getLineHeight(type.small, language),
+                          color: COLORS.secondaryInk,
+                          marginTop: 2,
+                        }}
+                      >
+                        {formatDateShort(entry.date, { includeYear: true, language })}
+                        {entry.note ? ` • ${entry.note}` : ''}
+                      </Text>
+                      {entry.carriedFrom ? (
+                        <Text
+                          style={{
+                            fontFamily: fonts.semiBold,
+                            fontSize: type.small,
+                            lineHeight: getLineHeight(type.small, language),
+                            color: COLORS.half,
+                            marginTop: 2,
+                          }}
+                        >
+                          {t.workerDetail.carriedFromBadge}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    {!isPaid && !entry.carriedFrom ? (
+                      <Pressable
+                        onPress={() => confirmDeleteEntry(entry)}
+                        disabled={busyAction}
+                        accessibilityRole="button"
+                        accessibilityLabel={t.common.delete}
+                        style={({ pressed }) => [
+                          styles.smallDangerPill,
+                          { opacity: busyAction ? 0.5 : pressed ? 0.78 : 1 },
+                        ]}
+                      >
+                        <MaterialIcons name="delete-outline" size={18} color={COLORS.absent} />
+                        <Text
+                          style={{
+                            fontFamily: fonts.semiBold,
+                            fontSize: type.small,
+                            lineHeight: getLineHeight(type.small, language),
+                            color: COLORS.absent,
+                          }}
+                        >
+                          {t.common.delete}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                );
+              })
+            )}
+          </View>
+
+          {/* Past Payments Card */}
+          <View style={[styles.sectionCard, SHADOW.card]}>
+            <Text
+              style={{
+                fontFamily: fonts.extraBold,
+                fontSize: type.workerName - 1,
+                lineHeight: getLineHeight(type.workerName - 1, language),
+                color: COLORS.ink,
+                marginBottom: 8,
+              }}
+            >
+              {t.workerDetail.pastPaymentsHeading}
+            </Text>
+
+            {settlements.length === 0 ? (
+              <Text
+                style={{
+                  fontFamily: fonts.regular,
+                  fontSize: type.label,
+                  lineHeight: getLineHeight(type.label, language),
+                  color: COLORS.secondaryInk,
+                  paddingVertical: 4,
+                }}
+              >
+                {t.workerDetail.noPastPayments}
+              </Text>
+            ) : (
+              settlements.map((item, idx) => {
+                const range = `${formatDateShort(item.cycleStart, { language })} – ${formatDateShort(item.cycleEnd, { includeYear: true, language })}`;
+                const carryAmt = item.breakdown?.carryForwardAmount || 0;
+                const owesAmt = item.breakdown?.workerOwes || 0;
+                return (
+                  <View
+                    key={item.id}
+                    style={[styles.settlementRow, idx > 0 && styles.receiptRowDivider]}
+                  >
+                    <View style={styles.settlementMain}>
+                      <Text
+                        style={{
+                          fontFamily: fonts.bold,
+                          fontSize: type.body,
+                          lineHeight: getLineHeight(type.body, language),
+                          color: COLORS.ink,
+                        }}
+                      >
+                        {range}
+                      </Text>
+                      <Text
+                        style={[
+                          TABULAR_NUMS,
+                          {
+                            fontFamily: fonts.bold,
+                            fontSize: type.label,
+                            lineHeight: getLineHeight(type.label, language),
+                            color: COLORS.present,
+                            marginTop: 2,
+                          },
+                        ]}
+                      >
+                        {formatRupees(item.payable)}
+                        {carryAmt > 0
+                          ? ` (${formatTemplate(t.workerDetail.carriedShort, {
+                              amount: formatRupees(carryAmt),
+                            })})`
+                          : owesAmt > 0
+                            ? ` (${t.workerDetail.workerOwes} ${formatRupees(owesAmt)})`
+                            : ''}
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: fonts.regular,
+                          fontSize: type.small,
+                          lineHeight: getLineHeight(type.small, language),
+                          color: COLORS.secondaryInk,
+                          marginTop: 2,
+                        }}
+                      >
+                        {formatTemplate(t.workerDetail.paidOnMethod, {
+                          date: formatDateShort(item.paidOn, { includeYear: true, language }),
+                          method: t.paymentMethods[item.method] || item.method,
+                        })}
+                      </Text>
+                    </View>
+
+                    <View style={styles.settlementActions}>
+                      <Pressable
+                        onPress={() => setCycleDate(item.cycleStart)}
+                        accessibilityRole="button"
+                        accessibilityLabel={t.workerDetail.viewCycle}
+                        style={({ pressed }) => [
+                          styles.smallPrimaryBtn,
+                          { opacity: pressed ? 0.78 : 1 },
+                        ]}
+                      >
+                        <MaterialIcons name="visibility" size={17} color={COLORS.primary} />
+                        <Text
+                          style={{
+                            fontFamily: fonts.semiBold,
+                            fontSize: type.small,
+                            lineHeight: getLineHeight(type.small, language),
+                            color: COLORS.primary,
+                          }}
+                        >
+                          {t.workerDetail.viewCycle}
+                        </Text>
+                      </Pressable>
+
+                      {item.canReopen ? (
+                        <Pressable
+                          onPress={() => confirmReopenSettlement(item)}
+                          disabled={busyAction}
+                          accessibilityRole="button"
+                          accessibilityLabel={t.workerDetail.reopen}
+                          style={({ pressed }) => [
+                            styles.smallDangerPill,
+                            { opacity: busyAction ? 0.5 : pressed ? 0.78 : 1 },
+                          ]}
+                        >
+                          <MaterialIcons name="lock-open" size={17} color={COLORS.absent} />
+                          <Text
+                            style={{
+                              fontFamily: fonts.semiBold,
+                              fontSize: type.small,
+                              lineHeight: getLineHeight(type.small, language),
+                              color: COLORS.absent,
+                            }}
+                          >
+                            {t.workerDetail.reopen}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        </Animated.View>
+      </ScrollView>
+
+      {/* Pinned Bottom Actions: Slip + Mark as paid */}
+      <View
+        style={[
+          styles.pinnedFooter,
+          { paddingBottom: Math.max(12, insets.bottom) },
+        ]}
+      >
+        <PrimaryButton
+          label={t.workerDetail.slipBtn}
+          onPress={handleShareSlip}
+          variant="outlined"
+          icon={<SlipShareIcon color={COLORS.primary} size={20} />}
+          style={styles.slipActionBtn}
+        />
+
+        {!isPaid ? (
+          <PrimaryButton
+            label={t.workerDetail.markAsPaid}
+            onPress={handlePressMarkPaid}
+            disabled={!canMarkPaid || busyAction}
+            icon="check"
+            style={styles.markPaidActionBtn}
+          />
+        ) : settlement?.canReopen ? (
+          <PrimaryButton
+            label={t.workerDetail.reopen}
+            onPress={() => confirmReopenSettlement(settlement)}
+            variant="danger"
+            disabled={busyAction}
+            icon="lock-open"
+            style={styles.markPaidActionBtn}
+          />
+        ) : (
+          <View style={styles.paidFooterBadge}>
+            <MaterialIcons name="check-circle" size={20} color={COLORS.present} />
+            <Text
+              style={{
+                fontFamily: fonts.bold,
+                fontSize: type.body,
+                lineHeight: getLineHeight(type.body, language),
+                color: COLORS.present,
+              }}
+            >
+              {t.workerDetail.cycleStatusPaid}
+            </Text>
+          </View>
         )}
       </View>
 
@@ -1199,440 +1977,402 @@ export function WorkerDetailScreen({ navigation, route }) {
         workerMobile={worker.mobile}
         onClose={() => setSlipModalVisible(false)}
       />
-    </ScreenContainer>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screenPadding: {
-    paddingHorizontal: SPACING.md,
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.primary,
   },
-  gap: {
-    marginBottom: SPACING.md,
-  },
-  sectionBox: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    padding: SPACING.md,
-    marginBottom: SPACING.md,
-  },
-  profileTop: {
+  fallbackHeader: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 12,
   },
-  profileText: {
+  fallbackBody: {
     flex: 1,
+    backgroundColor: COLORS.page,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    padding: 16,
   },
-  workerName: {
-    fontSize: 22,
-    color: COLORS.ink,
+  scrollView: {
+    flex: 1,
+    backgroundColor: COLORS.page,
   },
-  workerRole: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    marginTop: 2,
+  scrollContent: {
+    paddingBottom: 24,
   },
-  editBtn: {
+  heroHeader: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 46,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  heroDeepRing: {
+    position: 'absolute',
+    right: -70,
+    top: 40,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    borderWidth: 28,
+    borderColor: COLORS.headerDeepRing,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: TOUCH.minTarget,
+  },
+  backBtn: {
+    width: TOUCH.minTarget,
+    height: TOUCH.minTarget,
+    borderRadius: 14,
+    backgroundColor: COLORS.headerBtnBg,
+    borderWidth: 1,
+    borderColor: COLORS.headerBtnBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitleCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  headerMetaWrap: {
+    marginTop: 12,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  headerInfoChip: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.headerBtnBg,
+    borderWidth: 1,
+    borderColor: COLORS.headerBtnBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  headerLeftChip: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.absentTint,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  headerActionChip: {
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: 12,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.headerBtnBg,
+    borderWidth: 1,
+    borderColor: COLORS.headerBtnBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  cycleRow: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  cycleNavBtn: {
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.headerBtnBg,
+    borderWidth: 1,
+    borderColor: COLORS.headerBtnBorder,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.primaryTint,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  editBtnText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
+  disabledNavBtn: {
+    borderColor: COLORS.ringTrack,
   },
-  profileFooter: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    marginTop: SPACING.sm,
-    paddingTop: SPACING.sm,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-  },
-  metaPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.rowAlt,
-    borderRadius: RADII.md,
-    paddingHorizontal: SPACING.sm + 2,
-    paddingVertical: SPACING.xs + 2,
-  },
-  metaPillText: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-  },
-  contactPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: TOUCH.minTarget,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: SPACING.sm + 4,
-  },
-  contactPillText: {
-    fontSize: TYPE.caption,
-  },
-  cycleBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    padding: SPACING.xs,
-    marginBottom: SPACING.md,
-    gap: SPACING.xs,
-  },
-  cycleArrowBtn: {
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm,
-    borderRadius: RADII.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  cycleArrowLabel: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
-  },
-  disabledOpacity: {
-    opacity: 0.35,
+  flipChevron: {
+    transform: [{ rotate: '180deg' }],
   },
   cycleCenter: {
     flex: 1,
     alignItems: 'center',
-    paddingHorizontal: SPACING.xs,
-    gap: 4,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
-  cycleRangeText: {
-    fontSize: TYPE.body,
-    color: COLORS.ink,
-    textAlign: 'center',
+  heroAmountBlock: {
+    marginTop: 16,
   },
-  cycleStatusPill: {
-    borderRadius: RADII.sm,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 3,
-  },
-  cycleBadgeText: {
-    fontSize: TYPE.caption,
-    textAlign: 'center',
-  },
-  heroHeaderRow: {
+  heroLabelRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
+    gap: 10,
   },
-  heroLabel: {
-    flexShrink: 1,
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-  },
-  slipPillBtn: {
+  statePill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: TOUCH.minTarget,
-    backgroundColor: COLORS.primaryTint,
+  },
+  runningHeroMeta: {
+    marginTop: 6,
+    gap: 8,
+  },
+  earnedTodayChip: {
+    alignSelf: 'flex-start',
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.headerBtnBg,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    paddingHorizontal: SPACING.sm + 4,
-  },
-  slipPillText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
-  },
-  heroMoney: {
-    fontSize: TYPE.money,
-    marginTop: 2,
-  },
-  heroNote: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    marginTop: 2,
-  },
-  earnedSoFarPill: {
+    borderColor: COLORS.headerBtnBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
     gap: 6,
-    marginTop: SPACING.sm,
-    paddingHorizontal: SPACING.sm + 2,
-    paddingVertical: SPACING.xs + 2,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.primaryTint,
   },
-  earnedSoFarText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
+  bodySheet: {
+    backgroundColor: COLORS.page,
   },
-  noteGap: {
-    marginTop: SPACING.sm,
+  receiptCard: {
+    marginTop: -28,
+    marginHorizontal: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 16,
+  },
+  bannerGap: {
+    marginBottom: 12,
+  },
+  receiptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 9,
+  },
+  receiptRowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: '#EAEEF7',
+  },
+  receiptKey: {
+    flex: 1,
+    color: COLORS.secondaryInk,
+  },
+  receiptVal: {
+    color: COLORS.ink,
+    textAlign: 'right',
+  },
+  dashedDividerWrap: {
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  totalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingTop: 4,
+    paddingBottom: 4,
+  },
+  doubleUnderlineWrap: {
+    alignItems: 'flex-end',
+  },
+  doubleLinePrimary: {
+    width: '100%',
+    height: 1.5,
+    backgroundColor: COLORS.ink,
+    marginTop: 2,
+  },
+  doubleLineSecondary: {
+    width: '100%',
+    height: 1.5,
+    backgroundColor: COLORS.ink,
+    marginTop: 2,
+  },
+  receiptActions: {
+    marginTop: 14,
+    gap: 10,
   },
   quickMoneyRow: {
     flexDirection: 'row',
-    gap: SPACING.sm,
-    marginTop: SPACING.md,
+    gap: 10,
   },
   quickMoneyPill: {
     flex: 1,
     minHeight: TOUCH.minTarget,
     borderRadius: RADII.md,
-    borderWidth: 1,
+    borderWidth: 1.5,
+    paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: SPACING.sm,
   },
-  quickMoneyText: {
-    fontSize: TYPE.label,
+  sectionCard: {
+    marginTop: 14,
+    marginHorizontal: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
   },
-  workingHeading: {
-    fontSize: TYPE.title,
-    color: COLORS.ink,
-    marginTop: SPACING.md + 4,
-    marginBottom: SPACING.xs,
-  },
-  workingRow: {
+  sectionHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
-    paddingVertical: SPACING.sm + 2,
-  },
-  rowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-  },
-  totalRowBorder: {
-    borderTopWidth: 2,
-    borderTopColor: COLORS.ink,
-    marginTop: SPACING.xs,
-    paddingTop: SPACING.sm + 4,
-  },
-  workKey: {
-    fontSize: TYPE.body,
-    color: COLORS.secondaryInk,
-    flexShrink: 1,
-  },
-  workVal: {
-    fontSize: TYPE.body,
-    color: COLORS.ink,
-  },
-  totalKey: {
-    fontSize: TYPE.body + 1,
-    color: COLORS.ink,
-  },
-  totalVal: {
-    fontSize: TYPE.title,
-  },
-  actionStack: {
-    marginTop: SPACING.md,
-    gap: SPACING.sm,
-  },
-  blockedHint: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    textAlign: 'center',
-  },
-  sectionTitle: {
-    fontSize: TYPE.title,
-    color: COLORS.ink,
-  },
-  sectionHint: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    marginTop: 2,
-    marginBottom: SPACING.sm,
+    justifyContent: 'space-between',
+    gap: 8,
   },
   fillPresentBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.pill,
     backgroundColor: COLORS.presentTint,
     borderWidth: 1,
     borderColor: COLORS.present,
-    borderRadius: RADII.md,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.md,
-    marginBottom: SPACING.sm,
-  },
-  fillPresentText: {
-    fontSize: TYPE.label,
-    color: COLORS.present,
+    paddingHorizontal: 14,
+    marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   weekHeaderRow: {
     flexDirection: 'row',
-    marginBottom: SPACING.xs,
+    gap: 5,
+    marginBottom: 6,
   },
   weekHeaderCell: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 4,
-  },
-  weekHeaderText: {
-    fontSize: TYPE.caption,
-    color: COLORS.mutedInk,
   },
   weekRow: {
     flexDirection: 'row',
-    marginBottom: 4,
+    gap: 5,
+    marginBottom: 6,
   },
   dayCellBlank: {
     flex: 1,
     minHeight: TOUCH.minTarget,
-    margin: 1.5,
   },
   dayCell: {
     flex: 1,
     minHeight: TOUCH.minTarget,
-    margin: 1.5,
-    borderRadius: RADII.sm,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 4,
     paddingHorizontal: 2,
   },
-  dayDateText: {
-    fontSize: TYPE.caption,
-    color: COLORS.ink,
-  },
-  dayStampText: {
-    fontSize: TYPE.body,
-    marginTop: 1,
-  },
   legendWrap: {
+    marginTop: 10,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.sm,
-    marginTop: SPACING.sm,
+    gap: 10,
   },
   legendChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
   },
   legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendItemText: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-  },
-  legendSubText: {
-    fontSize: TYPE.caption,
-    color: COLORS.mutedInk,
-    marginTop: 4,
-  },
-  emptyInlineText: {
-    fontSize: TYPE.body,
-    color: COLORS.secondaryInk,
-    marginTop: SPACING.sm,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   entryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
-    paddingVertical: SPACING.sm + 2,
+    gap: 10,
+    paddingVertical: 10,
   },
   entryMain: {
     flex: 1,
+    minWidth: 0,
   },
-  entryAmount: {
-    fontSize: TYPE.body,
-  },
-  entryMeta: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    marginTop: 2,
-  },
-  carriedTag: {
-    fontSize: TYPE.caption,
-    color: COLORS.half,
-    marginTop: 2,
+  smallDangerPill: {
+    minHeight: TOUCH.minTarget,
+    minWidth: TOUCH.minTarget,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
+    backgroundColor: COLORS.absentTint,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
   },
   settlementRow: {
-    paddingVertical: SPACING.sm + 4,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
+    paddingVertical: 12,
+    gap: 10,
   },
   settlementMain: {
-    flex: 1,
-    minWidth: 180,
-  },
-  settlementRange: {
-    fontSize: TYPE.body,
-    color: COLORS.ink,
-  },
-  settlementAmount: {
-    fontSize: TYPE.body,
-    color: COLORS.present,
-  },
-  settlementMeta: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
+    minWidth: 0,
   },
   settlementActions: {
     flexDirection: 'row',
-    gap: SPACING.sm,
+    flexWrap: 'wrap',
+    gap: 8,
   },
   smallPrimaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
     minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.md,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.outlineBorder,
     backgroundColor: COLORS.primaryTint,
-  },
-  smallPrimaryText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
-  },
-  smallDangerPill: {
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: '#E8C5C2',
-    backgroundColor: COLORS.absentTint,
+    justifyContent: 'center',
+    gap: 5,
   },
-  smallDangerText: {
-    fontSize: TYPE.caption,
-    color: COLORS.absent,
+  pinnedFooter: {
+    backgroundColor: COLORS.page,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  slipActionBtn: {
+    minWidth: 112,
+  },
+  markPaidActionBtn: {
+    flex: 1,
+  },
+  paidFooterBadge: {
+    flex: 1,
+    minHeight: TOUCH.mainButton,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.presentTint,
+    borderWidth: 1.5,
+    borderColor: COLORS.present,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
 });
