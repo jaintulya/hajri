@@ -116,7 +116,7 @@ export function SegmentedTabs({ items, value, onChange, style }) {
 }
 
 export function SheetHeader({ title, subtitle = null, onClose }) {
-  const { fonts, type } = useLanguage();
+  const { t, fonts, type } = useLanguage();
   return (
     <View style={styles.sheetHeaderWrap}>
       <View style={styles.dragHandle} />
@@ -138,14 +138,16 @@ export function SheetHeader({ title, subtitle = null, onClose }) {
           <Pressable
             onPress={onClose}
             accessibilityRole="button"
-            accessibilityLabel="Close"
-            hitSlop={6}
+            accessibilityLabel={t.common.close}
             style={({ pressed }) => [
-              styles.closeCircle,
+              styles.closeBtn,
               { opacity: pressed ? 0.7 : 1 },
             ]}
           >
-            <MaterialIcons name="close" size={20} color={COLORS.secondaryInk} />
+            <MaterialIcons name="close" size={18} color={COLORS.secondaryInk} />
+            <Text style={[styles.closeLabel, { fontSize: type.label, fontFamily: fonts.semiBold }]}>
+              {t.common.close}
+            </Text>
           </Pressable>
         ) : null}
       </View>
@@ -227,8 +229,8 @@ const styles = StyleSheet.create({
   },
   segmentBtn: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: RADII.sm + 1,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -237,6 +239,8 @@ const styles = StyleSheet.create({
   },
   segmentBtnActive: {
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   segmentText: {
     fontSize: TYPE.label,
@@ -271,13 +275,21 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryInk,
     marginTop: 2,
   },
-  closeCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.rowAlt,
+  closeBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: SPACING.sm + 4,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.rowAlt,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  closeLabel: {
+    fontSize: TYPE.label,
+    color: COLORS.secondaryInk,
   },
   backdrop: {
     flex: 1,

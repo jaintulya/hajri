@@ -5,13 +5,14 @@ import { COLORS, RADII, SHADOW, SPACING, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { PrimaryButton } from './PrimaryButton';
 
-export function LoadingState({ message }) {
+export function LoadingState({ message, slow = false }) {
   const { t, fonts, type } = useLanguage();
+  const displayMsg = slow ? t.common.connectingSlow : message || t.common.loading;
   return (
     <View style={[styles.box, SHADOW.card]}>
       <ActivityIndicator size="large" color={COLORS.primary} />
       <Text style={[styles.body, { fontFamily: fonts.regular, fontSize: type.body, marginTop: SPACING.sm }]}>
-        {message || t.common.loading}
+        {displayMsg}
       </Text>
     </View>
   );
