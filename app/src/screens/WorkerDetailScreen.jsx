@@ -1,21 +1,21 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../api/client';
-import { calculateEarnedToDate } from '../local/salary';
 import { useLanguage } from '../context/LanguageContext';
+import { useConfirm } from '../context/ConfirmContext';
 import { formatTemplate } from '../strings';
 import { formatDateShort, formatPerDayRate, formatRupees } from '../utils/format';
 import { buildSalarySlipText } from '../utils/salarySlip';
-import { confirmDeleteWorker } from '../utils/workerActions';
-import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
 import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ErrorState, LoadingState } from '../components/StatusViews';
 import { DayMarkModal } from '../components/DayMarkModal';
 import { AddEntryModal } from '../components/AddEntryModal';
 import { SettleLeftModal } from '../components/SettleLeftModal';
+import { SlipPreviewModal } from '../components/SlipPreviewModal';
 import { AvatarBadge } from '../components/LedgerUI';
 
 const STATUS_COLORS = {
@@ -57,6 +57,7 @@ function buildCalendarWeeks(days) {
 export function WorkerDetailScreen({ navigation, route }) {
   const { workerId } = route.params;
   const { t, fonts, language, type } = useLanguage();
+  const { showConfirm } = useConfirm();
 
   const [cycleDate, setCycleDate] = useState(null);
   const [cycleData, setCycleData] = useState(null);
@@ -65,6 +66,7 @@ export function WorkerDetailScreen({ navigation, route }) {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [slowRequest, setSlowRequest] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -78,6 +80,7 @@ export function WorkerDetailScreen({ navigation, route }) {
   const [settleLeftVisible, setSettleLeftVisible] = useState(false);
   const [settleLeftSubmitting, setSettleLeftSubmitting] = useState(false);
   const [settleLeftError, setSettleLeftError] = useState('');
+  const [slipModalVisible, setSlipModalVisible] = useState(false);
 
   const [busyAction, setBusyAction] = useState(false);
 
@@ -89,8 +92,14 @@ export function WorkerDetailScreen({ navigation, route }) {
       try {
         const cycleQuery = targetDate ? `?date=${encodeURIComponent(targetDate)}` : '';
         const [cycleRes, settlementsRes] = await Promise.all([
-          apiFetch(`/api/workers/${workerId}/cycle${cycleQuery}`, { language }),
-          apiFetch(`/api/workers/${workerId}/settlements`, { language }),
+          apiFetch(`/api/workers/${workerId}/cycle${cycleQuery}`, {
+            language,
+            onSlowChange: setSlowRequest,
+          }),
+          apiFetch(`/api/workers/${workerId}/settlements`, {
+            language,
+            onSlowChange: setSlowRequest,
+          }),
         ]);
         hasLoadedRef.current = true;
         setCycleData(cycleRes);
@@ -128,25 +137,15 @@ export function WorkerDetailScreen({ navigation, route }) {
     );
   }, [cycleData]);
 
-  const earnedSoFarInfo = useMemo(() => {
-    if (!cycleData) return { daysToDate: 0, paidDaysToDate: 0, earnedToDate: 0 };
-    return calculateEarnedToDate({
-      worker: cycleData.worker,
-      cycleStart: cycleData.cycle.cycleStart,
-      cycleEnd: cycleData.cycle.cycleEnd,
-      attendance: cycleData.days,
-      today: cycleData.today,
-    });
-  }, [cycleData]);
-
   async function handleSaveDayStatus(date, status) {
-    if (savingDay) return;
+    if (savingDay || busyAction) return;
     setSavingDay(true);
     setActionError('');
     try {
       await apiFetch('/api/attendance', {
         method: 'PUT',
         language,
+        onSlowChange: setSlowRequest,
         body: { workerId, date, status },
       });
       setSelectedDay(null);
@@ -160,13 +159,13 @@ export function WorkerDetailScreen({ navigation, route }) {
   }
 
   async function handleClearDayStatus(date) {
-    if (savingDay) return;
+    if (savingDay || busyAction) return;
     setSavingDay(true);
     setActionError('');
     try {
       await apiFetch(
         `/api/attendance?workerId=${encodeURIComponent(workerId)}&date=${encodeURIComponent(date)}`,
-        { method: 'DELETE', language }
+        { method: 'DELETE', language, onSlowChange: setSlowRequest }
       );
       setSelectedDay(null);
       await loadData(cycleData.cycle.cycleStart, { silent: true });
@@ -188,6 +187,7 @@ export function WorkerDetailScreen({ navigation, route }) {
           apiFetch('/api/attendance', {
             method: 'PUT',
             language,
+            onSlowChange: setSlowRequest,
             body: { workerId, date: d.date, status: 'present' },
           })
         )
@@ -200,7 +200,7 @@ export function WorkerDetailScreen({ navigation, route }) {
     }
   }
 
-  async function handleAddEntry({ type, amount, date, note }) {
+  async function handleAddEntry({ type: entryType, amount, date, note }) {
     if (entrySubmitting) return;
     setEntrySubmitting(true);
     setEntryError('');
@@ -208,7 +208,8 @@ export function WorkerDetailScreen({ navigation, route }) {
       await apiFetch(`/api/workers/${workerId}/entries`, {
         method: 'POST',
         language,
-        body: { type, amount, date, note },
+        onSlowChange: setSlowRequest,
+        body: { type: entryType, amount, date, note },
       });
       setEntryModalType(null);
       await loadData(cycleData.cycle.cycleStart, { silent: true });
@@ -223,14 +224,14 @@ export function WorkerDetailScreen({ navigation, route }) {
     if (busyAction) return;
     const typeLabel =
       entry.type === 'advance' ? t.workerDetail.advanceRow : t.workerDetail.extraRow;
-    Alert.alert(
-      t.workerDetail.deleteEntryTitle,
-      formatTemplate(t.workerDetail.deleteEntryBody, {
+    showConfirm({
+      title: t.workerDetail.deleteEntryTitle,
+      message: formatTemplate(t.workerDetail.deleteEntryBody, {
         type: typeLabel,
         amount: formatRupees(entry.amount),
         date: formatDateShort(entry.date, { includeYear: true, language }),
       }),
-      [
+      buttons: [
         { text: t.common.cancel, style: 'cancel' },
         {
           text: t.common.delete,
@@ -242,6 +243,7 @@ export function WorkerDetailScreen({ navigation, route }) {
               await apiFetch(`/api/entries/${entry.id}`, {
                 method: 'DELETE',
                 language,
+                onSlowChange: setSlowRequest,
               });
               await loadData(cycleData.cycle.cycleStart, { silent: true });
             } catch (err) {
@@ -251,8 +253,8 @@ export function WorkerDetailScreen({ navigation, route }) {
             }
           },
         },
-      ]
-    );
+      ],
+    });
   }
 
   function buildCurrentSlip() {
@@ -268,13 +270,17 @@ export function WorkerDetailScreen({ navigation, route }) {
 
   async function handleShareSlip() {
     if (!cycleData) return;
+    if (Platform.OS === 'web') {
+      setSlipModalVisible(true);
+      return;
+    }
     try {
       await Share.share({
         message: buildCurrentSlip(),
         title: t.salarySlip.header,
       });
     } catch {
-      setActionError(t.common.shareFailed);
+      setSlipModalVisible(true);
     }
   }
 
@@ -312,14 +318,14 @@ export function WorkerDetailScreen({ navigation, route }) {
     };
 
     if (summary.unmarkedDays > 0) {
-      Alert.alert(
-        formatTemplate(t.workerDetail.unmarkedWarnTitle, { count: summary.unmarkedDays }),
-        formatTemplate(t.workerDetail.unmarkedWarnBody, { count: summary.unmarkedDays }),
-        [
+      showConfirm({
+        title: formatTemplate(t.workerDetail.unmarkedWarnTitle, { count: summary.unmarkedDays }),
+        message: formatTemplate(t.workerDetail.unmarkedWarnBody, { count: summary.unmarkedDays }),
+        buttons: [
           { text: t.workerDetail.unmarkedWarnReview, style: 'cancel' },
           { text: t.workerDetail.unmarkedWarnContinue, onPress: proceedToPay },
-        ]
-      );
+        ],
+      });
       return;
     }
 
@@ -335,12 +341,13 @@ export function WorkerDetailScreen({ navigation, route }) {
       await apiFetch(`/api/workers/${workerId}/left`, {
         method: 'POST',
         language,
+        onSlowChange: setSlowRequest,
         body: { leftDate },
       });
 
       const freshRes = await apiFetch(
         `/api/workers/${workerId}/cycle?date=${encodeURIComponent(leftDate)}`,
-        { language }
+        { language, onSlowChange: setSlowRequest }
       );
       setCycleDate(freshRes.cycle.cycleStart);
       setCycleData(freshRes);
@@ -373,10 +380,10 @@ export function WorkerDetailScreen({ navigation, route }) {
   function confirmReopenSettlement(settlementItem) {
     if (busyAction) return;
     const rangeText = `${formatDateShort(settlementItem.cycleStart, { language })} – ${formatDateShort(settlementItem.cycleEnd, { includeYear: true, language })}`;
-    Alert.alert(
-      t.workerDetail.reopenTitle,
-      formatTemplate(t.workerDetail.reopenBody, { range: rangeText }),
-      [
+    showConfirm({
+      title: t.workerDetail.reopenTitle,
+      message: formatTemplate(t.workerDetail.reopenBody, { range: rangeText }),
+      buttons: [
         { text: t.common.cancel, style: 'cancel' },
         {
           text: t.workerDetail.reopenConfirm,
@@ -388,6 +395,7 @@ export function WorkerDetailScreen({ navigation, route }) {
               await apiFetch(`/api/settlements/${settlementItem.id}`, {
                 method: 'DELETE',
                 language,
+                onSlowChange: setSlowRequest,
               });
               await loadData(cycleData.cycle.cycleStart, { silent: true });
             } catch (err) {
@@ -397,14 +405,14 @@ export function WorkerDetailScreen({ navigation, route }) {
             }
           },
         },
-      ]
-    );
+      ],
+    });
   }
 
   if (loading && !cycleData) {
     return (
       <ScreenContainer>
-        <LoadingState />
+        <LoadingState slow={slowRequest} />
       </ScreenContainer>
     );
   }
@@ -479,8 +487,8 @@ export function WorkerDetailScreen({ navigation, route }) {
       refreshing={refreshing}
       onRefresh={() => loadData(cycle.cycleStart, { isRefresh: true })}
     >
-      {/* Profile Card */}
-      <View style={[styles.profileCard, SHADOW.card]}>
+      {/* Profile Panel */}
+      <View style={styles.sectionBox}>
         <View style={styles.profileTop}>
           <AvatarBadge
             name={worker.name}
@@ -489,10 +497,10 @@ export function WorkerDetailScreen({ navigation, route }) {
             size={48}
           />
           <View style={styles.profileText}>
-            <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: Math.max(22, type.title + 3) }]}>
+            <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: Math.max(22, type.title + 2) }]}>
               {worker.name}
             </Text>
-            <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.label }]}>
+            <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption }]}>
               {worker.role} • {worker.category === 'house' ? t.common.house : t.common.business}
             </Text>
           </View>
@@ -500,10 +508,12 @@ export function WorkerDetailScreen({ navigation, route }) {
             onPress={() => navigation.navigate('WorkerForm', { worker })}
             accessibilityRole="button"
             accessibilityLabel={t.common.edit}
-            hitSlop={6}
-            style={({ pressed }) => [styles.editCircle, { opacity: pressed ? 0.7 : 1 }]}
+            style={({ pressed }) => [styles.editBtn, { opacity: pressed ? 0.7 : 1 }]}
           >
-            <MaterialIcons name="edit" size={20} color={COLORS.primary} />
+            <MaterialIcons name="edit" size={17} color={COLORS.primary} />
+            <Text style={[styles.editBtnText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+              {t.common.edit}
+            </Text>
           </Pressable>
         </View>
 
@@ -511,7 +521,7 @@ export function WorkerDetailScreen({ navigation, route }) {
           <View style={styles.profileFooter}>
             {worker.weeklyOff !== null && worker.weeklyOff !== undefined ? (
               <View style={styles.metaPill}>
-                <MaterialIcons name="weekend" size={14} color={COLORS.secondaryInk} />
+                <MaterialIcons name="weekend" size={15} color={COLORS.secondaryInk} />
                 <Text style={[styles.metaPillText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                   {formatTemplate(t.workers.weeklyOffValue, {
                     day: t.daysFull[worker.weeklyOff],
@@ -522,6 +532,7 @@ export function WorkerDetailScreen({ navigation, route }) {
 
             {worker.leftDate ? (
               <View style={[styles.metaPill, { backgroundColor: COLORS.absentTint }]}>
+                <MaterialIcons name="person-off" size={15} color={COLORS.absent} />
                 <Text style={[styles.metaPillText, { color: COLORS.absent, fontFamily: fonts.bold, fontSize: type.caption }]}>
                   {formatTemplate(t.workers.leftOn, {
                     date: formatDateShort(worker.leftDate, { includeYear: true, language }),
@@ -534,13 +545,12 @@ export function WorkerDetailScreen({ navigation, route }) {
               <>
                 <Pressable
                   onPress={handleCallWorker}
-                  hitSlop={4}
                   style={({ pressed }) => [
                     styles.contactPill,
                     { backgroundColor: COLORS.primaryTint, opacity: pressed ? 0.75 : 1 },
                   ]}
                 >
-                  <MaterialIcons name="call" size={15} color={COLORS.primary} />
+                  <MaterialIcons name="call" size={16} color={COLORS.primary} />
                   <Text style={[styles.contactPillText, { color: COLORS.primary, fontFamily: fonts.bold, fontSize: type.caption }]}>
                     {t.workerDetail.callWorker}
                   </Text>
@@ -548,13 +558,12 @@ export function WorkerDetailScreen({ navigation, route }) {
 
                 <Pressable
                   onPress={handleWhatsAppSlip}
-                  hitSlop={4}
                   style={({ pressed }) => [
                     styles.contactPill,
                     { backgroundColor: COLORS.presentTint, opacity: pressed ? 0.75 : 1 },
                   ]}
                 >
-                  <MaterialIcons name="chat" size={15} color={COLORS.whatsapp} />
+                  <MaterialIcons name="chat" size={16} color={COLORS.whatsapp} />
                   <Text style={[styles.contactPillText, { color: COLORS.whatsapp, fontFamily: fonts.bold, fontSize: type.caption }]}>
                     {t.workerDetail.whatsappWorker}
                   </Text>
@@ -565,14 +574,20 @@ export function WorkerDetailScreen({ navigation, route }) {
         ) : null}
       </View>
 
+      {slowRequest && !loading ? (
+        <View style={styles.gap}>
+          <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
+        </View>
+      ) : null}
+
       {actionError ? (
         <View style={styles.gap}>
           <InlineBanner tone="error" message={actionError} />
         </View>
       ) : null}
 
-      {/* Cycle Switcher Pill */}
-      <View style={[styles.cycleBar, SHADOW.card]}>
+      {/* Cycle Switcher */}
+      <View style={styles.cycleBar}>
         <Pressable
           onPress={() => {
             if (cycle.hasPreviousCycle) {
@@ -584,7 +599,10 @@ export function WorkerDetailScreen({ navigation, route }) {
           accessibilityRole="button"
           style={[styles.cycleArrowBtn, !cycle.hasPreviousCycle && styles.disabledOpacity]}
         >
-          <MaterialIcons name="chevron-left" size={24} color={COLORS.primary} />
+          <MaterialIcons name="chevron-left" size={20} color={COLORS.primary} />
+          <Text style={[styles.cycleArrowLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+            {t.common.prev}
+          </Text>
         </Pressable>
 
         <View style={styles.cycleCenter}>
@@ -609,12 +627,15 @@ export function WorkerDetailScreen({ navigation, route }) {
           accessibilityRole="button"
           style={[styles.cycleArrowBtn, !cycle.hasNextCycle && styles.disabledOpacity]}
         >
-          <MaterialIcons name="chevron-right" size={24} color={COLORS.primary} />
+          <Text style={[styles.cycleArrowLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+            {t.common.next}
+          </Text>
+          <MaterialIcons name="chevron-right" size={20} color={COLORS.primary} />
         </Pressable>
       </View>
 
-      {/* Financial Ledger Hero Card */}
-      <View style={[styles.sectionBox, SHADOW.card]}>
+      {/* Financial Ledger Section */}
+      <View style={styles.sectionBox}>
         <View style={styles.heroHeaderRow}>
           <Text style={[styles.heroLabel, { fontFamily: fonts.bold, fontSize: type.caption }]}>
             {heroLabel}
@@ -622,7 +643,6 @@ export function WorkerDetailScreen({ navigation, route }) {
           <Pressable
             onPress={handleShareSlip}
             accessibilityRole="button"
-            hitSlop={4}
             style={({ pressed }) => [styles.slipPillBtn, { opacity: pressed ? 0.75 : 1 }]}
           >
             <MaterialIcons name="share" size={16} color={COLORS.primary} />
@@ -632,12 +652,12 @@ export function WorkerDetailScreen({ navigation, route }) {
           </Pressable>
         </View>
 
-        <Text style={[styles.heroMoney, TABULAR_NUMS, { color: heroColor, fontFamily: fonts.bold, fontSize: Math.max(34, type.money + 2) }]}>
+        <Text style={[styles.heroMoney, TABULAR_NUMS, { color: heroColor, fontFamily: fonts.bold, fontSize: type.money }]}>
           {formatRupees(heroAmount)}
         </Text>
 
         {isPaid && settlement ? (
-          <Text style={[styles.heroNote, { fontFamily: fonts.medium, fontSize: type.caption + 1 }]}>
+          <Text style={[styles.heroNote, { fontFamily: fonts.medium, fontSize: type.caption }]}>
             {formatTemplate(t.workerDetail.paidOnMethod, {
               date: formatDateShort(settlement.paidOn, { includeYear: true, language }),
               method: t.paymentMethods[settlement.method] || settlement.method,
@@ -645,22 +665,22 @@ export function WorkerDetailScreen({ navigation, route }) {
           </Text>
         ) : !isPaid && summary.isCycleRunning ? (
           <View>
-            <Text style={[styles.heroNote, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+            <Text style={[styles.heroNote, { fontFamily: fonts.regular, fontSize: type.caption }]}>
               {t.workerDetail.runningNote}
             </Text>
-            {earnedSoFarInfo.daysToDate > 0 ? (
+            {summary.daysToDate > 0 ? (
               <View style={styles.earnedSoFarPill}>
-                <MaterialIcons name="today" size={15} color={COLORS.primary} />
+                <MaterialIcons name="today" size={16} color={COLORS.primary} />
                 <Text
                   style={[
                     styles.earnedSoFarText,
                     TABULAR_NUMS,
-                    { fontFamily: fonts.bold, fontSize: type.caption + 1 },
+                    { fontFamily: fonts.bold, fontSize: type.caption },
                   ]}
                 >
                   {formatTemplate(t.workerDetail.earnedSoFar, {
-                    days: earnedSoFarInfo.daysToDate,
-                    amount: formatRupees(earnedSoFarInfo.earnedToDate),
+                    days: summary.daysToDate,
+                    amount: formatRupees(summary.earnedToDate),
                   })}
                 </Text>
               </View>
@@ -695,7 +715,7 @@ export function WorkerDetailScreen({ navigation, route }) {
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.quickMoneyPill,
-                { backgroundColor: COLORS.absentTint, borderColor: '#ECC5C2', opacity: pressed ? 0.8 : 1 },
+                { backgroundColor: COLORS.absentTint, borderColor: COLORS.absent, opacity: pressed ? 0.8 : 1 },
               ]}
             >
               <MaterialIcons name="remove-circle-outline" size={18} color={COLORS.absent} />
@@ -712,7 +732,7 @@ export function WorkerDetailScreen({ navigation, route }) {
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.quickMoneyPill,
-                { backgroundColor: COLORS.presentTint, borderColor: '#BEE0CA', opacity: pressed ? 0.8 : 1 },
+                { backgroundColor: COLORS.presentTint, borderColor: COLORS.present, opacity: pressed ? 0.8 : 1 },
               ]}
             >
               <MaterialIcons name="add-circle-outline" size={18} color={COLORS.present} />
@@ -723,28 +743,28 @@ export function WorkerDetailScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        {/* Ledger Breakdown */}
+        {/* Line-by-line Salary Working */}
         <Text style={[styles.workingHeading, { fontFamily: fonts.bold, fontSize: type.title }]}>
           {t.workerDetail.workingHeading}
         </Text>
 
         <View style={styles.workingRow}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {formatTemplate(t.workerDetail.fullSalary, { days: summary.cycleDays })}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
             {formatRupees(summary.monthlySalary)}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {formatTemplate(t.workerDetail.perDayRateRow, {
               salary: formatRupees(summary.monthlySalary),
               days: summary.cycleDays,
             })}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
             {formatTemplate(t.workerDetail.perDayRateVal, {
               rate: formatPerDayRate(summary.monthlySalary, summary.cycleDays),
             })}
@@ -752,10 +772,10 @@ export function WorkerDetailScreen({ navigation, route }) {
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {t.workerDetail.workedDaysRow}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
             {formatTemplate(t.workerDetail.workedDaysVal, {
               employed: summary.employedDays,
               total: summary.cycleDays,
@@ -765,59 +785,59 @@ export function WorkerDetailScreen({ navigation, route }) {
 
         {summary.notEmployedDays > 0 ? (
           <View style={[styles.workingRow, styles.rowBorder]}>
-            <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+            <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
               {t.workerDetail.daysNotEmployed}
             </Text>
-            <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
+            <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
               {formatTemplate(t.workerDetail.daysUnit, { count: summary.notEmployedDays })}
             </Text>
           </View>
         ) : null}
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {t.workerDetail.absentDays}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
             {formatTemplate(t.workerDetail.daysUnit, { count: summary.absentCount })}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {t.workerDetail.halfDays}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
             {formatTemplate(t.workerDetail.daysUnit, { count: summary.halfCount })}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.medium, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.medium, fontSize: type.body }]}>
             {formatTemplate(t.workerDetail.earnedPay, {
               paid: summary.paidDays,
               total: summary.cycleDays,
             })}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.body }]}>
             {formatRupees(summary.earnedSalary)}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {t.workerDetail.advanceRow}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.body }]}>
             -{formatRupees(summary.advancesTotal)}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {t.workerDetail.extraRow}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.semiBold, fontSize: type.body }]}>
             +{formatRupees(summary.extrasTotal)}
           </Text>
         </View>
@@ -855,7 +875,7 @@ export function WorkerDetailScreen({ navigation, route }) {
             ) : null}
 
             {!canMarkPaid && markPaidBlockedReason ? (
-              <Text style={[styles.blockedHint, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+              <Text style={[styles.blockedHint, { fontFamily: fonts.regular, fontSize: type.caption }]}>
                 {markPaidBlockedReason}
               </Text>
             ) : null}
@@ -864,11 +884,11 @@ export function WorkerDetailScreen({ navigation, route }) {
       </View>
 
       {/* Month Register Calendar */}
-      <View style={[styles.sectionBox, SHADOW.card]}>
+      <View style={styles.sectionBox}>
         <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
           {t.workerDetail.calendarHeading}
         </Text>
-        <Text style={[styles.sectionHint, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+        <Text style={[styles.sectionHint, { fontFamily: fonts.regular, fontSize: type.caption }]}>
           {isPaid ? t.workerDetail.calendarPaidLocked : t.workerDetail.calendarTapHint}
         </Text>
 
@@ -882,7 +902,7 @@ export function WorkerDetailScreen({ navigation, route }) {
               { opacity: busyAction ? 0.5 : pressed ? 0.8 : 1 },
             ]}
           >
-            <MaterialIcons name="done-all" size={17} color={COLORS.present} />
+            <MaterialIcons name="done-all" size={18} color={COLORS.present} />
             <Text style={[styles.fillPresentText, { fontFamily: fonts.bold, fontSize: type.label }]}>
               {formatTemplate(t.workerDetail.markRestPresent, {
                 count: unmarkedFillTargets.length,
@@ -894,7 +914,12 @@ export function WorkerDetailScreen({ navigation, route }) {
         <View style={styles.weekHeaderRow}>
           {t.daysShort.map((d) => (
             <View key={d} style={styles.weekHeaderCell}>
-              <Text style={[styles.weekHeaderText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+                style={[styles.weekHeaderText, { fontFamily: fonts.bold, fontSize: type.caption }]}
+              >
                 {d}
               </Text>
             </View>
@@ -942,7 +967,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                         day.date === today
                           ? COLORS.primary
                           : day.status
-                            ? statusColor + '55'
+                            ? statusColor
                             : COLORS.border,
                       borderWidth: day.date === today ? 2 : 1,
                       opacity: !day.isEmployed ? 0.45 : pressed ? 0.72 : 1,
@@ -952,7 +977,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.72}
+                    minimumFontScale={0.75}
                     style={[styles.dayDateText, TABULAR_NUMS, { fontFamily: fonts.medium, fontSize: type.caption }]}
                   >
                     {dateLabel}
@@ -975,7 +1000,7 @@ export function WorkerDetailScreen({ navigation, route }) {
           </View>
         ))}
 
-        {/* Dot Swatch Legend */}
+        {/* Legend (symbol + text + swatch color) */}
         <View style={styles.legendWrap}>
           {[
             { key: 'present', color: COLORS.present },
@@ -998,13 +1023,13 @@ export function WorkerDetailScreen({ navigation, route }) {
       </View>
 
       {/* Entries in this cycle */}
-      <View style={[styles.sectionBox, SHADOW.card]}>
+      <View style={styles.sectionBox}>
         <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
           {t.workerDetail.entriesHeading}
         </Text>
 
         {entries.length === 0 ? (
-          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {t.workerDetail.noEntries}
           </Text>
         ) : (
@@ -1030,7 +1055,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                     {isAdvance ? t.workerDetail.advanceRow : t.workerDetail.extraRow}:{' '}
                     {formatRupees(entry.amount)}
                   </Text>
-                  <Text style={[styles.entryMeta, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+                  <Text style={[styles.entryMeta, { fontFamily: fonts.regular, fontSize: type.caption }]}>
                     {formatDateShort(entry.date, { includeYear: true, language })}
                     {entry.note ? ` • ${entry.note}` : ''}
                   </Text>
@@ -1047,10 +1072,12 @@ export function WorkerDetailScreen({ navigation, route }) {
                     disabled={busyAction}
                     accessibilityRole="button"
                     accessibilityLabel={t.common.delete}
-                    hitSlop={6}
-                    style={styles.smallDangerBtn}
+                    style={styles.smallDangerPill}
                   >
-                    <MaterialIcons name="delete-outline" size={20} color={COLORS.absent} />
+                    <MaterialIcons name="delete-outline" size={18} color={COLORS.absent} />
+                    <Text style={[styles.smallDangerText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+                      {t.common.delete}
+                    </Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -1060,13 +1087,13 @@ export function WorkerDetailScreen({ navigation, route }) {
       </View>
 
       {/* Past Payments */}
-      <View style={[styles.sectionBox, SHADOW.card]}>
+      <View style={styles.sectionBox}>
         <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
           {t.workerDetail.pastPaymentsHeading}
         </Text>
 
         {settlements.length === 0 ? (
-          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
+          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular, fontSize: type.body }]}>
             {t.workerDetail.noPastPayments}
           </Text>
         ) : (
@@ -1091,7 +1118,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                         ? ` (${t.workerDetail.workerOwes} ${formatRupees(owesAmt)})`
                         : ''}
                   </Text>
-                  <Text style={[styles.settlementMeta, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+                  <Text style={[styles.settlementMeta, { fontFamily: fonts.regular, fontSize: type.caption }]}>
                     {formatTemplate(t.workerDetail.paidOnMethod, {
                       date: formatDateShort(item.paidOn, { includeYear: true, language }),
                       method: t.paymentMethods[item.method] || item.method,
@@ -1102,11 +1129,10 @@ export function WorkerDetailScreen({ navigation, route }) {
                 <View style={styles.settlementActions}>
                   <Pressable
                     onPress={() => setCycleDate(item.cycleStart)}
-                    hitSlop={4}
                     style={styles.smallPrimaryBtn}
                   >
                     <MaterialIcons name="visibility" size={17} color={COLORS.primary} />
-                    <Text style={[styles.smallPrimaryText, { fontFamily: fonts.semiBold, fontSize: type.caption + 1 }]}>
+                    <Text style={[styles.smallPrimaryText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                       {t.workerDetail.viewCycle}
                     </Text>
                   </Pressable>
@@ -1115,11 +1141,10 @@ export function WorkerDetailScreen({ navigation, route }) {
                     <Pressable
                       onPress={() => confirmReopenSettlement(item)}
                       disabled={busyAction}
-                      hitSlop={4}
                       style={styles.smallDangerPill}
                     >
                       <MaterialIcons name="lock-open" size={17} color={COLORS.absent} />
-                      <Text style={[styles.smallDangerText, { fontFamily: fonts.semiBold, fontSize: type.caption + 1 }]}>
+                      <Text style={[styles.smallDangerText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                         {t.workerDetail.reopen}
                       </Text>
                     </Pressable>
@@ -1131,33 +1156,13 @@ export function WorkerDetailScreen({ navigation, route }) {
         )}
       </View>
 
-      <PrimaryButton
-        label={t.workerDetail.deleteWorkerButton}
-        onPress={() =>
-          confirmDeleteWorker({
-            worker,
-            language,
-            onStart: () => {
-              setBusyAction(true);
-              setActionError('');
-            },
-            onSuccess: () => navigation.goBack(),
-            onError: (msg) => setActionError(msg),
-            onFinally: () => setBusyAction(false),
-          })
-        }
-        variant="subtleDanger"
-        size="sm"
-        disabled={busyAction}
-        icon="delete-forever"
-        style={styles.deleteFooterBtn}
-      />
-
       <DayMarkModal
         visible={Boolean(selectedDay)}
         day={selectedDay}
         saving={savingDay}
-        onClose={() => setSelectedDay(null)}
+        onClose={() => {
+          if (!savingDay) setSelectedDay(null);
+        }}
         onSelect={handleSaveDayStatus}
         onClear={handleClearDayStatus}
       />
@@ -1181,12 +1186,18 @@ export function WorkerDetailScreen({ navigation, route }) {
         worker={worker}
         cycle={cycle}
         days={cycleData.days}
-        entries={entries}
         today={today}
         submitting={settleLeftSubmitting}
         serverError={settleLeftError}
         onClose={() => setSettleLeftVisible(false)}
         onConfirm={handleConfirmSettleLeft}
+      />
+
+      <SlipPreviewModal
+        visible={slipModalVisible}
+        text={slipModalVisible ? buildCurrentSlip() : ''}
+        workerMobile={worker.mobile}
+        onClose={() => setSlipModalVisible(false)}
       />
     </ScreenContainer>
   );
@@ -1199,18 +1210,18 @@ const styles = StyleSheet.create({
   gap: {
     marginBottom: SPACING.md,
   },
-  profileCard: {
+  sectionBox: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     padding: SPACING.md,
     marginBottom: SPACING.md,
   },
   profileTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm + 4,
+    gap: SPACING.sm,
   },
   profileText: {
     flex: 1,
@@ -1220,36 +1231,43 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   workerRole: {
-    fontSize: TYPE.label,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
-    marginTop: 1,
+    marginTop: 2,
   },
-  editCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.rowAlt,
+  editBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 4,
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: SPACING.sm + 4,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.primaryTint,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  editBtnText: {
+    fontSize: TYPE.caption,
+    color: COLORS.primary,
   },
   profileFooter: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 6,
-    marginTop: SPACING.sm + 2,
-    paddingTop: SPACING.sm + 2,
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
+    paddingTop: SPACING.sm,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
   },
   metaPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: COLORS.rowAlt,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: SPACING.xs + 2,
   },
   metaPillText: {
     fontSize: TYPE.caption,
@@ -1259,9 +1277,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.sm + 4,
   },
   contactPillText: {
     fontSize: TYPE.caption,
@@ -1272,25 +1292,32 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     padding: SPACING.xs,
     marginBottom: SPACING.md,
+    gap: SPACING.xs,
   },
   cycleArrowBtn: {
-    width: TOUCH.minTarget,
-    height: TOUCH.minTarget,
-    borderRadius: RADII.md,
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 2,
+  },
+  cycleArrowLabel: {
+    fontSize: TYPE.caption,
+    color: COLORS.primary,
   },
   disabledOpacity: {
-    opacity: 0.3,
+    opacity: 0.35,
   },
   cycleCenter: {
     flex: 1,
     alignItems: 'center',
     paddingHorizontal: SPACING.xs,
-    gap: 3,
+    gap: 4,
   },
   cycleRangeText: {
     fontSize: TYPE.body,
@@ -1298,29 +1325,23 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   cycleStatusPill: {
-    borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 2,
+    borderRadius: RADII.sm,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 3,
   },
   cycleBadgeText: {
     fontSize: TYPE.caption,
     textAlign: 'center',
   },
-  sectionBox: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.lg,
-    padding: SPACING.md,
-    marginBottom: SPACING.md,
-  },
   heroHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
   },
   heroLabel: {
+    flexShrink: 1,
     fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
     textTransform: 'uppercase',
@@ -1330,21 +1351,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    minHeight: TOUCH.minTarget,
     backgroundColor: COLORS.primaryTint,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.sm + 4,
   },
   slipPillText: {
     fontSize: TYPE.caption,
     color: COLORS.primary,
   },
   heroMoney: {
-    fontSize: 34,
+    fontSize: TYPE.money,
     marginTop: 2,
   },
   heroNote: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
     marginTop: 2,
   },
@@ -1353,14 +1376,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    marginTop: SPACING.xs + 2,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
+    marginTop: SPACING.sm,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: SPACING.xs + 2,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.primaryTint,
   },
   earnedSoFarText: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.primary,
   },
   noteGap: {
@@ -1373,7 +1396,7 @@ const styles = StyleSheet.create({
   },
   quickMoneyPill: {
     flex: 1,
-    minHeight: 44,
+    minHeight: TOUCH.minTarget,
     borderRadius: RADII.md,
     borderWidth: 1,
     flexDirection: 'row',
@@ -1397,7 +1420,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: SPACING.sm,
-    paddingVertical: SPACING.sm + 1,
+    paddingVertical: SPACING.sm + 2,
   },
   rowBorder: {
     borderTopWidth: 1,
@@ -1410,12 +1433,12 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.sm + 4,
   },
   workKey: {
-    fontSize: TYPE.body - 1,
+    fontSize: TYPE.body,
     color: COLORS.secondaryInk,
     flexShrink: 1,
   },
   workVal: {
-    fontSize: TYPE.body - 1,
+    fontSize: TYPE.body,
     color: COLORS.ink,
   },
   totalKey: {
@@ -1430,7 +1453,7 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   blockedHint: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
     textAlign: 'center',
   },
@@ -1439,7 +1462,7 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   sectionHint: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
     marginTop: 2,
     marginBottom: SPACING.sm,
@@ -1451,11 +1474,11 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: COLORS.presentTint,
     borderWidth: 1,
-    borderColor: '#BEE0CA',
+    borderColor: COLORS.present,
     borderRadius: RADII.md,
-    minHeight: 42,
+    minHeight: TOUCH.minTarget,
     paddingHorizontal: SPACING.md,
-    marginBottom: SPACING.sm + 2,
+    marginBottom: SPACING.sm,
   },
   fillPresentText: {
     fontSize: TYPE.label,
@@ -1476,18 +1499,18 @@ const styles = StyleSheet.create({
   },
   weekRow: {
     flexDirection: 'row',
-    marginBottom: 3,
+    marginBottom: 4,
   },
   dayCellBlank: {
     flex: 1,
-    minHeight: 50,
+    minHeight: TOUCH.minTarget,
     margin: 1.5,
   },
   dayCell: {
     flex: 1,
-    minHeight: 50,
+    minHeight: TOUCH.minTarget,
     margin: 1.5,
-    borderRadius: 10,
+    borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 4,
@@ -1505,7 +1528,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: SPACING.sm,
-    marginTop: SPACING.sm + 2,
+    marginTop: SPACING.sm,
   },
   legendChip: {
     flexDirection: 'row',
@@ -1527,7 +1550,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   emptyInlineText: {
-    fontSize: TYPE.body - 1,
+    fontSize: TYPE.body,
     color: COLORS.secondaryInk,
     marginTop: SPACING.sm,
   },
@@ -1545,9 +1568,9 @@ const styles = StyleSheet.create({
     fontSize: TYPE.body,
   },
   entryMeta: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
-    marginTop: 1,
+    marginTop: 2,
   },
   carriedTag: {
     fontSize: TYPE.caption,
@@ -1575,48 +1598,41 @@ const styles = StyleSheet.create({
     color: COLORS.present,
   },
   settlementMeta: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
   },
   settlementActions: {
     flexDirection: 'row',
-    gap: SPACING.xs,
+    gap: SPACING.sm,
   },
   smallPrimaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 40,
+    minHeight: TOUCH.minTarget,
     paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     backgroundColor: COLORS.primaryTint,
   },
   smallPrimaryText: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.primary,
-  },
-  smallDangerBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.absentTint,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   smallDangerPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 40,
+    minHeight: TOUCH.minTarget,
     paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: '#E8C5C2',
     backgroundColor: COLORS.absentTint,
   },
   smallDangerText: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.absent,
-  },
-  deleteFooterBtn: {
-    marginBottom: SPACING.lg,
   },
 });

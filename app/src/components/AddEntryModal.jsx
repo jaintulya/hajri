@@ -1,18 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import {
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
-import { formatDateShort, pickerDateToYMD, ymdToPickerDate } from '../utils/format';
+import { formatDateShort } from '../utils/format';
+import { CrossPlatformDatePicker } from './CrossPlatformDatePicker';
 import { FormField } from './FormField';
 import { PrimaryButton } from './PrimaryButton';
 import { InlineBanner } from './ScreenContainer';
@@ -67,11 +66,20 @@ export function AddEntryModal({
     : t.workerDetail.entryModal.extraTitle;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={submitting ? undefined : onClose}
+    >
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <ScrollView keyboardShouldPersistTaps="handled">
-            <SheetHeader title={title} subtitle={subtitle} onClose={onClose} />
+            <SheetHeader
+              title={title}
+              subtitle={subtitle}
+              onClose={submitting ? undefined : onClose}
+            />
 
             {allowTypeSwitch ? (
               <SegmentedTabs
@@ -121,21 +129,14 @@ export function AddEntryModal({
               </Text>
             </Pressable>
 
-            {showDatePicker ? (
-              <DateTimePicker
-                value={ymdToPickerDate(date)}
-                mode="date"
-                minimumDate={minDate ? ymdToPickerDate(minDate) : undefined}
-                maximumDate={maxDate ? ymdToPickerDate(maxDate) : undefined}
-                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                onChange={(event, pickedDate) => {
-                  setShowDatePicker(false);
-                  if (event.type === 'set' && pickedDate) {
-                    setDate(pickerDateToYMD(pickedDate));
-                  }
-                }}
-              />
-            ) : null}
+            <CrossPlatformDatePicker
+              visible={showDatePicker}
+              valueYMD={date}
+              minimumYMD={minDate}
+              maximumYMD={maxDate}
+              onClose={() => setShowDatePicker(false)}
+              onSelectYMD={(pickedYmd) => setDate(pickedYmd)}
+            />
 
             <FormField
               label={t.workerDetail.entryModal.noteLabel}

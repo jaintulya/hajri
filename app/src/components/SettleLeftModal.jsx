@@ -1,36 +1,48 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { MaterialIcons } from '@expo/vector-icons';
-import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
-import { calculateCycleSalary } from '../local/salary';
 import {
   formatDateShort,
   formatPerDayRate,
   formatRupees,
-  pickerDateToYMD,
-  ymdToPickerDate,
 } from '../utils/format';
+import { CrossPlatformDatePicker } from './CrossPlatformDatePicker';
 import { PrimaryButton } from './PrimaryButton';
 import { InlineBanner } from './ScreenContainer';
 import { SheetHeader } from './LedgerUI';
+
+const MS_PER_DAY = 86400000;
+
+function countDaysInclusive(startYmd, endYmd) {
+  if (!startYmd || !endYmd || endYmd < startYmd) return 0;
+  const sMs = Date.UTC(
+    Number(startYmd.slice(0, 4)),
+    Number(startYmd.slice(5, 7)) - 1,
+    Number(startYmd.slice(8, 10))
+  );
+  const eMs = Date.UTC(
+    Number(endYmd.slice(0, 4)),
+    Number(endYmd.slice(5, 7)) - 1,
+    Number(endYmd.slice(8, 10))
+  );
+  return Math.round((eMs - sMs) / MS_PER_DAY) + 1;
+}
 
 export function SettleLeftModal({
   visible,
   worker,
   cycle,
   days = [],
-  entries = [],
   today,
   submitting,
   serverError,
@@ -50,42 +62,38 @@ export function SettleLeftModal({
     }
   }, [visible, today, worker.startDate]);
 
-  const isInCurrentCycle =
-    leftDate >= cycle.cycleStart && leftDate <= cycle.cycleEnd;
+  const isInCurrentCycle = leftDate >= cycle.cycleStart && leftDate <= cycle.cycleEnd;
 
-  const attendanceRows = useMemo(
-    () => days.filter((d) => d.status).map((d) => ({ date: d.date, status: d.status })),
-    [days]
-  );
-
-  const preview = useMemo(() => {
+  const periodSummary = useMemo(() => {
     if (!isInCurrentCycle) return null;
-    return calculateCycleSalary({
-      worker: { ...worker, leftDate },
-      cycleStart: cycle.cycleStart,
-      cycleEnd: cycle.cycleEnd,
-      attendance: attendanceRows,
-      entries,
-      today,
-    });
-  }, [isInCurrentCycle, worker, leftDate, cycle, attendanceRows, entries, today]);
+    const employedStart = worker.startDate > cycle.cycleStart ? worker.startDate : cycle.cycleStart;
+    const employedDays = countDaysInclusive(employedStart, leftDate);
+    const unmarkedDays = days.filter(
+      (d) =>
+        d.isEmployed &&
+        d.date <= leftDate &&
+        !d.isFuture &&
+        !d.status &&
+        !d.isWeeklyOff
+    ).length;
 
-  const rateText = preview
-    ? `${formatRupees(preview.monthlySalary)} ÷ ${preview.cycleDays} = ${formatPerDayRate(
-        preview.monthlySalary,
-        preview.cycleDays
-      )}`
-    : '';
+    return { employedStart, employedEnd: leftDate, employedDays, unmarkedDays };
+  }, [isInCurrentCycle, worker.startDate, cycle.cycleStart, leftDate, days]);
+
+  const rateText = `${formatRupees(worker.monthlySalary)} ÷ ${cycle.cycleDays} = ${formatPerDayRate(
+    worker.monthlySalary,
+    cycle.cycleDays
+  )}`;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={submitting ? undefined : onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <ScrollView keyboardShouldPersistTaps="handled">
             <SheetHeader
               title={t.settleLeft.title}
               subtitle={t.settleLeft.subtitle}
-              onClose={onClose}
+              onClose={submitting ? undefined : onClose}
             />
 
             {serverError ? (
@@ -98,7 +106,10 @@ export function SettleLeftModal({
               {t.settleLeft.lastDayLabel}
             </Text>
             <Pressable
-              onPress={() => setShowPicker(true)}
+              onPress={() => {
+                if (!submitting) setShowPicker(true);
+              }}
+              disabled={submitting}
               accessibilityRole="button"
               style={styles.dateBtn}
             >
@@ -111,32 +122,25 @@ export function SettleLeftModal({
               </Text>
             </Pressable>
 
-            {showPicker ? (
-              <DateTimePicker
-                value={ymdToPickerDate(leftDate)}
-                mode="date"
-                minimumDate={ymdToPickerDate(worker.startDate)}
-                maximumDate={ymdToPickerDate(maxAllowedDate)}
-                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                onChange={(event, pickedDate) => {
-                  setShowPicker(false);
-                  if (event.type === 'set' && pickedDate) {
-                    setLeftDate(pickerDateToYMD(pickedDate));
-                  }
-                }}
-              />
-            ) : null}
+            <CrossPlatformDatePicker
+              visible={showPicker}
+              valueYMD={leftDate}
+              minimumYMD={worker.startDate}
+              maximumYMD={maxAllowedDate}
+              onClose={() => setShowPicker(false)}
+              onSelectYMD={(pickedYmd) => setLeftDate(pickedYmd)}
+            />
 
-            {preview ? (
+            {periodSummary ? (
               <View style={styles.summaryCard}>
                 <View style={styles.row}>
                   <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
                     {t.settleLeft.periodLabel}
                   </Text>
                   <Text style={[styles.val, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
-                    {formatDateShort(preview.employedStart, { language })} {t.common.toWord}{' '}
-                    {formatDateShort(preview.employedEnd, { includeYear: true, language })} (
-                    {formatTemplate(t.workerDetail.daysUnit, { count: preview.employedDays })})
+                    {formatDateShort(periodSummary.employedStart, { language })} {t.common.toWord}{' '}
+                    {formatDateShort(periodSummary.employedEnd, { includeYear: true, language })} (
+                    {formatTemplate(t.workerDetail.daysUnit, { count: periodSummary.employedDays })})
                   </Text>
                 </View>
 
@@ -148,63 +152,6 @@ export function SettleLeftModal({
                     {rateText}
                   </Text>
                 </View>
-
-                <View style={[styles.row, styles.rowBorder]}>
-                  <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
-                    {formatTemplate(t.settleLeft.earnedLabel, {
-                      paid: preview.paidDays,
-                      total: preview.cycleDays,
-                    })}
-                  </Text>
-                  <Text style={[styles.val, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
-                    {formatRupees(preview.earnedSalary)}
-                  </Text>
-                </View>
-
-                {preview.advancesTotal > 0 ? (
-                  <View style={[styles.row, styles.rowBorder]}>
-                    <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
-                      {t.workerDetail.advanceRow}
-                    </Text>
-                    <Text style={[styles.val, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.label }]}>
-                      -{formatRupees(preview.advancesTotal)}
-                    </Text>
-                  </View>
-                ) : null}
-
-                {preview.extrasTotal > 0 ? (
-                  <View style={[styles.row, styles.rowBorder]}>
-                    <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
-                      {t.workerDetail.extraRow}
-                    </Text>
-                    <Text style={[styles.val, { color: COLORS.present, fontFamily: fonts.semiBold, fontSize: type.label }]}>
-                      +{formatRupees(preview.extrasTotal)}
-                    </Text>
-                  </View>
-                ) : null}
-
-                <View style={[styles.row, styles.totalBorder]}>
-                  <Text style={[styles.totalKey, { fontFamily: fonts.bold, fontSize: type.body }]}>
-                    {preview.workerOwes > 0
-                      ? t.workerDetail.workerOwes
-                      : t.settleLeft.finalPayLabel}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.totalVal,
-                      TABULAR_NUMS,
-                      {
-                        color: preview.workerOwes > 0 ? COLORS.absent : COLORS.present,
-                        fontFamily: fonts.bold,
-                        fontSize: type.title,
-                      },
-                    ]}
-                  >
-                    {formatRupees(
-                      preview.workerOwes > 0 ? preview.workerOwes : preview.paymentAmount
-                    )}
-                  </Text>
-                </View>
               </View>
             ) : (
               <View style={styles.gap}>
@@ -212,12 +159,12 @@ export function SettleLeftModal({
               </View>
             )}
 
-            {preview && preview.unmarkedDays > 0 ? (
+            {periodSummary && periodSummary.unmarkedDays > 0 ? (
               <View style={styles.gap}>
                 <InlineBanner
                   tone="warning"
                   message={formatTemplate(t.settleLeft.unmarkedNote, {
-                    count: preview.unmarkedDays,
+                    count: periodSummary.unmarkedDays,
                   })}
                 />
               </View>
@@ -293,7 +240,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.surfaceElevated,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.xs,
@@ -310,10 +257,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
   },
-  totalBorder: {
-    borderTopWidth: 2,
-    borderTopColor: COLORS.ink,
-  },
   key: {
     fontSize: TYPE.label,
     color: COLORS.secondaryInk,
@@ -322,13 +265,6 @@ const styles = StyleSheet.create({
   val: {
     fontSize: TYPE.label,
     color: COLORS.ink,
-  },
-  totalKey: {
-    fontSize: TYPE.body,
-    color: COLORS.ink,
-  },
-  totalVal: {
-    fontSize: TYPE.title,
   },
   actions: {
     marginTop: SPACING.md,

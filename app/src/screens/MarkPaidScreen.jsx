@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
@@ -9,13 +8,12 @@ import {
   formatDateShort,
   formatRupees,
   getTodayKolkataLocal,
-  pickerDateToYMD,
-  ymdToPickerDate,
 } from '../utils/format';
-import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
 import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { AvatarBadge, SegmentedTabs } from '../components/LedgerUI';
+import { CrossPlatformDatePicker } from '../components/CrossPlatformDatePicker';
 
 const METHODS = [
   { key: 'cash', icon: 'payments' },
@@ -31,6 +29,7 @@ export function MarkPaidScreen({ navigation, route }) {
   const [paidOn, setPaidOn] = useState(() => getTodayKolkataLocal());
   const [showPicker, setShowPicker] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [slowRequest, setSlowRequest] = useState(false);
   const [serverError, setServerError] = useState('');
 
   useEffect(() => {
@@ -40,11 +39,13 @@ export function MarkPaidScreen({ navigation, route }) {
   async function handleConfirm() {
     if (submitting) return;
     setSubmitting(true);
+    setSlowRequest(false);
     setServerError('');
     try {
       await apiFetch(`/api/workers/${worker.id}/settlements`, {
         method: 'POST',
         language,
+        onSlowChange: setSlowRequest,
         body: {
           cycleStart: cycle.cycleStart,
           method,
@@ -56,6 +57,7 @@ export function MarkPaidScreen({ navigation, route }) {
       setServerError(err && err.message ? err.message : t.common.unexpectedError);
     } finally {
       setSubmitting(false);
+      setSlowRequest(false);
     }
   }
 
@@ -64,21 +66,21 @@ export function MarkPaidScreen({ navigation, route }) {
 
   return (
     <ScreenContainer>
-      <View style={[styles.panel, SHADOW.card]}>
+      <View style={styles.panel}>
         <View style={styles.workerHeader}>
           <AvatarBadge name={worker.name} category={worker.category} size={46} />
           <View style={styles.workerMeta}>
             <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: type.title }]}>
               {worker.name}
             </Text>
-            <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+            <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption }]}>
               {worker.role} • {formatDateShort(cycle.cycleStart, { language })} {t.common.toWord}{' '}
               {formatDateShort(cycle.cycleEnd, { includeYear: true, language })}
             </Text>
           </View>
         </View>
 
-        <View style={styles.amountBox}>
+        <View style={styles.amountRow}>
           <Text style={[styles.amountLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
             {amountLabel}
           </Text>
@@ -120,6 +122,12 @@ export function MarkPaidScreen({ navigation, route }) {
           </View>
         ) : null}
 
+        {slowRequest ? (
+          <View style={styles.bannerGap}>
+            <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
+          </View>
+        ) : null}
+
         {serverError ? (
           <View style={styles.bannerGap}>
             <InlineBanner tone="error" message={serverError} />
@@ -131,7 +139,9 @@ export function MarkPaidScreen({ navigation, route }) {
         </Text>
         <SegmentedTabs
           value={method}
-          onChange={setMethod}
+          onChange={(nextMethod) => {
+            if (!submitting) setMethod(nextMethod);
+          }}
           style={styles.methodTrack}
           items={METHODS.map((item) => ({
             key: item.key,
@@ -144,7 +154,10 @@ export function MarkPaidScreen({ navigation, route }) {
           {t.markPaid.paidOnLabel}
         </Text>
         <Pressable
-          onPress={() => setShowPicker(true)}
+          onPress={() => {
+            if (!submitting) setShowPicker(true);
+          }}
+          disabled={submitting}
           accessibilityRole="button"
           style={styles.dateBtn}
         >
@@ -157,19 +170,12 @@ export function MarkPaidScreen({ navigation, route }) {
           </Text>
         </Pressable>
 
-        {showPicker ? (
-          <DateTimePicker
-            value={ymdToPickerDate(paidOn)}
-            mode="date"
-            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-            onChange={(event, pickedDate) => {
-              setShowPicker(false);
-              if (event.type === 'set' && pickedDate) {
-                setPaidOn(pickerDateToYMD(pickedDate));
-              }
-            }}
-          />
-        ) : null}
+        <CrossPlatformDatePicker
+          visible={showPicker}
+          valueYMD={paidOn}
+          onClose={() => setShowPicker(false)}
+          onSelectYMD={(pickedYmd) => setPaidOn(pickedYmd)}
+        />
 
         <PrimaryButton
           label={t.markPaid.confirmButton}
@@ -187,13 +193,13 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     padding: SPACING.md,
   },
   workerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm + 2,
+    gap: SPACING.sm,
   },
   workerMeta: {
     flex: 1,
@@ -203,15 +209,15 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   workerRole: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
-    marginTop: 1,
+    marginTop: 2,
   },
-  amountBox: {
+  amountRow: {
     backgroundColor: COLORS.presentTint,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: '#CBE3D3',
+    borderColor: COLORS.present,
     padding: SPACING.md,
     marginVertical: SPACING.md,
   },
@@ -249,7 +255,7 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     marginBottom: SPACING.lg,
   },
-  dateText: {
+  dateBtnText: {
     flex: 1,
     fontSize: TYPE.body,
     color: COLORS.ink,
