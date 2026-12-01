@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import {
@@ -30,8 +31,10 @@ import { ConfirmProvider } from './src/context/ConfirmContext';
 import { AuthProvider } from './src/context/AuthContext';
 import { RootNavigator } from './src/navigation/RootNavigator';
 
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
 export default function App() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     AnekLatin_400Regular,
     AnekLatin_500Medium,
     AnekLatin_600SemiBold,
@@ -49,7 +52,13 @@ export default function App() {
     AnekGujarati_800ExtraBold,
   });
 
-  if (!fontsLoaded) {
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError) {
     return (
       <View style={styles.splash}>
         <ActivityIndicator size="large" color={COLORS.marigold} />
