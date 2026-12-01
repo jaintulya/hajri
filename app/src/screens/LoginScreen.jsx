@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { isValidPin, isValidUsername } from '../utils/format';
@@ -69,14 +70,26 @@ export function LoginScreen({ navigation, route }) {
 
   return (
     <AuthFormLayout
-      title={t.auth.loginTitle}
-      subtitle={t.auth.loginSubtitle}
+      headlineTop={t.auth.loginHeadlineTop}
+      headlineAccent={t.auth.loginHeadlineAccent}
+      showSampleSlip
       slowConnection={slow}
       serverError={serverError}
       serverAction={serverAction}
-      switchLabel={t.auth.goToRegister}
+      switchPrompt={t.auth.newHerePrompt}
+      switchActionLabel={t.auth.createAccountLink}
       onSwitchPress={() => navigation.navigate('Register', { prefillUsername: username.trim() })}
       submitting={isBusy}
+      footerSlot={
+        <View style={styles.previewWrap}>
+          <PrimaryButton
+            label={t.preview.openButton}
+            variant="text"
+            onPress={() => navigation.navigate('ButtonsPreview')}
+            style={styles.previewBtn}
+          />
+        </View>
+      }
     >
       <FormField
         label={t.auth.usernameLabel}
@@ -99,14 +112,13 @@ export function LoginScreen({ navigation, route }) {
           setPin(txt.replace(/\D/g, '').slice(0, 6));
           if (fieldErrors.pin) setFieldErrors((e) => ({ ...e, pin: null }));
         }}
-        placeholder={t.auth.pinPlaceholder}
+        placeholder="••••••"
         keyboardType="number-pad"
         maxLength={6}
         secureTextEntry={!showPin}
         editable={!isBusy}
         error={fieldErrors.pin}
         rightAction={{
-          icon: showPin ? 'visibility-off' : 'visibility',
           label: showPin ? t.auth.hidePin : t.auth.showPin,
           onPress: () => setShowPin((v) => !v),
         }}
@@ -117,7 +129,8 @@ export function LoginScreen({ navigation, route }) {
         onPress={handleLogin}
         loading={submitting}
         disabled={googleBusy}
-        icon="login"
+        icon="arrow"
+        style={styles.submitBtn}
       />
 
       <GoogleSignInButton
@@ -129,15 +142,19 @@ export function LoginScreen({ navigation, route }) {
         }}
         onSlowChange={setSlow}
       />
-
-      <PrimaryButton
-        label={t.preview.openButton}
-        variant="outlined"
-        size="sm"
-        icon="palette"
-        onPress={() => navigation.navigate('ButtonsPreview')}
-        style={{ marginTop: 12 }}
-      />
     </AuthFormLayout>
   );
 }
+
+const styles = StyleSheet.create({
+  submitBtn: {
+    marginTop: 4,
+  },
+  previewWrap: {
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  previewBtn: {
+    alignSelf: 'center',
+  },
+});

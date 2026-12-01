@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { StyleSheet } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { isValidPin, isValidUsername } from '../utils/format';
@@ -86,12 +87,14 @@ export function RegisterScreen({ navigation, route }) {
 
   return (
     <AuthFormLayout
-      title={t.auth.registerTitle}
-      subtitle={t.auth.registerSubtitle}
+      headlineTop={t.auth.registerHeadlineTop}
+      headlineAccent={t.auth.registerHeadlineAccent}
+      showSampleSlip={false}
       slowConnection={slow}
       serverError={serverError}
       serverAction={serverAction}
-      switchLabel={t.auth.goToLogin}
+      switchPrompt={t.auth.alreadyHavePrompt}
+      switchActionLabel={t.auth.logInLink}
       onSwitchPress={() => navigation.navigate('Login', { prefillUsername: username.trim() })}
       submitting={isBusy}
     >
@@ -131,14 +134,13 @@ export function RegisterScreen({ navigation, route }) {
           setPin(txt.replace(/\D/g, '').slice(0, 6));
           if (fieldErrors.pin) setFieldErrors((e) => ({ ...e, pin: null }));
         }}
-        placeholder={t.auth.pinPlaceholder}
+        placeholder="••••••"
         keyboardType="number-pad"
         maxLength={6}
         secureTextEntry={!showPin}
         editable={!isBusy}
         error={fieldErrors.pin}
         rightAction={{
-          icon: showPin ? 'visibility-off' : 'visibility',
           label: showPin ? t.auth.hidePin : t.auth.showPin,
           onPress: () => setShowPin((v) => !v),
         }}
@@ -151,14 +153,13 @@ export function RegisterScreen({ navigation, route }) {
           setConfirmPin(txt.replace(/\D/g, '').slice(0, 6));
           if (fieldErrors.confirmPin) setFieldErrors((e) => ({ ...e, confirmPin: null }));
         }}
-        placeholder={t.auth.confirmPinPlaceholder}
+        placeholder="••••••"
         keyboardType="number-pad"
         maxLength={6}
         secureTextEntry={!showConfirmPin}
         editable={!isBusy}
         error={fieldErrors.confirmPin}
         rightAction={{
-          icon: showConfirmPin ? 'visibility-off' : 'visibility',
           label: showConfirmPin ? t.auth.hidePin : t.auth.showPin,
           onPress: () => setShowConfirmPin((v) => !v),
         }}
@@ -169,7 +170,8 @@ export function RegisterScreen({ navigation, route }) {
         onPress={handleRegister}
         loading={submitting}
         disabled={googleBusy}
-        icon="person-add"
+        icon="check"
+        style={styles.submitBtn}
       />
 
       <GoogleSignInButton
@@ -184,3 +186,9 @@ export function RegisterScreen({ navigation, route }) {
     </AuthFormLayout>
   );
 }
+
+const styles = StyleSheet.create({
+  submitBtn: {
+    marginTop: 4,
+  },
+});

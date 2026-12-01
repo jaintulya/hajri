@@ -1,48 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
-import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { GoogleButtonView } from './GoogleButtonView';
 
 WebBrowser.maybeCompleteAuthSession();
-
-function GoogleButtonView({ label, onPress, disabled, loading }) {
-  const { fonts, type } = useLanguage();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled || loading}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled || loading, busy: loading }}
-      style={({ pressed }) => [
-        styles.btn,
-        { opacity: disabled || loading ? 0.55 : pressed ? 0.85 : 1 },
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator size="small" color={COLORS.primary} />
-      ) : (
-        <View style={styles.content}>
-          <View style={styles.badge}>
-            <MaterialIcons name="account-circle" size={22} color={COLORS.primary} />
-          </View>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.82}
-            style={[styles.label, { fontFamily: fonts.bold, fontSize: type.body }]}
-          >
-            {label}
-          </Text>
-        </View>
-      )}
-    </Pressable>
-  );
-}
 
 function ConfiguredWebGoogleButton({
   webClientId,
@@ -152,85 +115,29 @@ function ConfiguredWebGoogleButton({
  * Web Chrome implementation using Expo AuthSession Google OAuth.
  */
 export function GoogleSignInButton({ disabled = false, onBusyChange, onError, onSlowChange }) {
-  const { t, fonts, type } = useLanguage();
+  const { t } = useLanguage();
   const webClientId = (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '').trim();
 
-  return (
-    <View style={styles.wrap}>
-      <View style={styles.dividerRow}>
-        <View style={styles.dividerLine} />
-        <Text style={[styles.dividerText, { fontFamily: fonts.medium, fontSize: type.caption }]}>
-          {t.auth.orDivider}
-        </Text>
-        <View style={styles.dividerLine} />
-      </View>
+  if (webClientId) {
+    return (
+      <ConfiguredWebGoogleButton
+        webClientId={webClientId}
+        disabled={disabled}
+        onBusyChange={onBusyChange}
+        onError={onError}
+        onSlowChange={onSlowChange}
+      />
+    );
+  }
 
-      {webClientId ? (
-        <ConfiguredWebGoogleButton
-          webClientId={webClientId}
-          disabled={disabled}
-          onBusyChange={onBusyChange}
-          onError={onError}
-          onSlowChange={onSlowChange}
-        />
-      ) : (
-        <GoogleButtonView
-          label={t.auth.continueWithGoogle}
-          onPress={() => {
-            if (!disabled) onError(t.auth.googleNotConfigured);
-          }}
-          disabled={disabled}
-          loading={false}
-        />
-      )}
-    </View>
+  return (
+    <GoogleButtonView
+      label={t.auth.continueWithGoogle}
+      onPress={() => {
+        if (!disabled) onError(t.auth.googleNotConfigured);
+      }}
+      disabled={disabled}
+      loading={false}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  wrap: {
-    marginTop: SPACING.md,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    marginBottom: SPACING.md,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: COLORS.border,
-  },
-  dividerText: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    textTransform: 'uppercase',
-  },
-  btn: {
-    minHeight: TOUCH.mainButton,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  content: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.sm,
-  },
-  badge: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  label: {
-    fontSize: TYPE.body,
-    color: COLORS.ink,
-    textAlign: 'center',
-  },
-});
