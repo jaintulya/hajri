@@ -1,28 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { MaterialIcons } from '@expo/vector-icons';
 import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
+import { useConfirm } from '../context/ConfirmContext';
 import { formatTemplate } from '../strings';
 import {
   formatDateShort,
   formatPerDayRate,
   getTodayKolkataLocal,
   isValidYMD,
-  pickerDateToYMD,
   previewCycleDetails,
-  ymdToPickerDate,
 } from '../utils/format';
-import { confirmDeleteWorker } from '../utils/workerActions';
-import { COLORS, RADII, SHADOW, SPACING, TOUCH, TYPE } from '../theme';
+import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
+import { CrossPlatformDatePicker } from '../components/CrossPlatformDatePicker';
 import { FormField } from '../components/FormField';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
@@ -34,6 +30,7 @@ export function WorkerFormScreen({ navigation, route }) {
   const isLockedCycleFields = Boolean(editingWorker && editingWorker.hasSettlements);
 
   const { t, fonts, language, type } = useLanguage();
+  const { showConfirm } = useConfirm();
 
   const initialCategory = editingWorker ? editingWorker.category : 'house';
   const initialRole = editingWorker ? editingWorker.role : t.roles[initialCategory][0];
@@ -73,6 +70,7 @@ export function WorkerFormScreen({ navigation, route }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [slowRequest, setSlowRequest] = useState(false);
 
   useEffect(() => {
     navigation.setOptions({
@@ -164,18 +162,21 @@ export function WorkerFormScreen({ navigation, route }) {
     };
 
     setSubmitting(true);
+    setSlowRequest(false);
     try {
       if (isEditing) {
         await apiFetch(`/api/workers/${editingWorker.id}`, {
           method: 'PUT',
           language,
           body: payload,
+          onSlowChange: setSlowRequest,
         });
       } else {
         await apiFetch('/api/workers', {
           method: 'POST',
           language,
           body: payload,
+          onSlowChange: setSlowRequest,
         });
       }
       navigation.goBack();
@@ -183,73 +184,54 @@ export function WorkerFormScreen({ navigation, route }) {
       setServerError(err && err.message ? err.message : t.common.unexpectedError);
     } finally {
       setSubmitting(false);
+      setSlowRequest(false);
     }
   }
 
   function handleMarkLeftConfirm(chosenLeftDate) {
     if (submitting || !editingWorker) return;
-    Alert.alert(
-      formatTemplate(t.workerForm.markLeftConfirmTitle, { name: editingWorker.name }),
-      formatTemplate(t.workerForm.markLeftConfirmBody, {
+    showConfirm({
+      title: formatTemplate(t.workerForm.markLeftConfirmTitle, { name: editingWorker.name }),
+      message: formatTemplate(t.workerForm.markLeftConfirmBody, {
         date: formatDateShort(chosenLeftDate, { includeYear: true, language }),
       }),
-      [
+      buttons: [
         { text: t.common.cancel, style: 'cancel' },
         {
           text: t.workerForm.markLeftConfirmAction,
           style: 'destructive',
           onPress: async () => {
             setSubmitting(true);
+            setSlowRequest(false);
             setServerError('');
             try {
               await apiFetch(`/api/workers/${editingWorker.id}/left`, {
                 method: 'POST',
                 language,
                 body: { leftDate: chosenLeftDate },
+                onSlowChange: setSlowRequest,
               });
               navigation.goBack();
             } catch (err) {
               setServerError(err && err.message ? err.message : t.common.unexpectedError);
             } finally {
               setSubmitting(false);
+              setSlowRequest(false);
             }
           },
         },
-      ]
-    );
-  }
-
-  function handleRejoinConfirm() {
-    if (submitting || !editingWorker) return;
-    Alert.alert(
-      formatTemplate(t.workerForm.rejoinConfirmTitle, { name: editingWorker.name }),
-      t.workerForm.rejoinConfirmBody,
-      [
-        { text: t.common.cancel, style: 'cancel' },
-        {
-          text: t.workerForm.rejoinConfirmAction,
-          onPress: async () => {
-            setSubmitting(true);
-            setServerError('');
-            try {
-              await apiFetch(`/api/workers/${editingWorker.id}/rejoin`, {
-                method: 'POST',
-                language,
-              });
-              navigation.goBack();
-            } catch (err) {
-              setServerError(err && err.message ? err.message : t.common.unexpectedError);
-            } finally {
-              setSubmitting(false);
-            }
-          },
-        },
-      ]
-    );
+      ],
+    });
   }
 
   return (
     <ScreenContainer>
+      {slowRequest ? (
+        <View style={styles.bannerGap}>
+          <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
+        </View>
+      ) : null}
+
       {serverError ? (
         <View style={styles.bannerGap}>
           <InlineBanner tone="error" message={serverError} />
@@ -257,10 +239,10 @@ export function WorkerFormScreen({ navigation, route }) {
       ) : null}
 
       {/* Section 1: Staff details */}
-      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
+      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption }]}>
         {t.workerForm.sectionDetails}
       </Text>
-      <View style={[styles.panel, SHADOW.card]}>
+      <View style={styles.panel}>
         <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
           {t.workerForm.categoryLabel}
         </Text>
@@ -287,11 +269,13 @@ export function WorkerFormScreen({ navigation, route }) {
                   setSelectedRoleChip(roleLabel);
                   if (fieldErrors.role) setFieldErrors((e) => ({ ...e, role: null }));
                 }}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: selected ? COLORS.primary : COLORS.surfaceElevated,
-                    borderColor: selected ? COLORS.primary : COLORS.border,
+                    backgroundColor: selected ? COLORS.primary : COLORS.surface,
+                    borderColor: selected ? COLORS.primary : COLORS.borderStrong,
                   },
                 ]}
               >
@@ -315,11 +299,13 @@ export function WorkerFormScreen({ navigation, route }) {
               setSelectedRoleChip('other');
               if (fieldErrors.role) setFieldErrors((e) => ({ ...e, role: null }));
             }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: selectedRoleChip === 'other' }}
             style={[
               styles.chip,
               {
-                backgroundColor: selectedRoleChip === 'other' ? COLORS.primary : COLORS.surfaceElevated,
-                borderColor: selectedRoleChip === 'other' ? COLORS.primary : COLORS.border,
+                backgroundColor: selectedRoleChip === 'other' ? COLORS.primary : COLORS.surface,
+                borderColor: selectedRoleChip === 'other' ? COLORS.primary : COLORS.borderStrong,
               },
             ]}
           >
@@ -386,10 +372,10 @@ export function WorkerFormScreen({ navigation, route }) {
       </View>
 
       {/* Section 2: Salary & Date Cycle */}
-      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
+      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption }]}>
         {t.workerForm.sectionSchedule}
       </Text>
-      <View style={[styles.panel, SHADOW.card]}>
+      <View style={styles.panel}>
         <FormField
           label={t.workerForm.salaryLabel}
           value={monthlySalary}
@@ -430,7 +416,7 @@ export function WorkerFormScreen({ navigation, route }) {
               styles.dateBtn,
               {
                 backgroundColor: isLockedCycleFields ? COLORS.rowAlt : COLORS.surface,
-                borderColor: fieldErrors.startDate ? COLORS.absent : COLORS.border,
+                borderColor: fieldErrors.startDate ? COLORS.absent : COLORS.borderStrong,
               },
             ]}
           >
@@ -444,7 +430,7 @@ export function WorkerFormScreen({ navigation, route }) {
               </Text>
             ) : null}
           </Pressable>
-          <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+          <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption }]}>
             {t.workerForm.startDateHelp}
           </Text>
           {fieldErrors.startDate ? (
@@ -454,27 +440,21 @@ export function WorkerFormScreen({ navigation, route }) {
           ) : null}
         </View>
 
-        {showStartPicker ? (
-          <DateTimePicker
-            value={ymdToPickerDate(startDate)}
-            mode="date"
-            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-            onChange={(event, pickedDate) => {
-              setShowStartPicker(false);
-              if (event.type === 'set' && pickedDate) {
-                const nextStart = pickerDateToYMD(pickedDate);
-                setStartDate(nextStart);
-                if (matchStartDay) {
-                  setCycleStartDay(String(Number(nextStart.slice(8, 10))));
-                  if (fieldErrors.cycleStartDay) {
-                    setFieldErrors((e) => ({ ...e, cycleStartDay: null }));
-                  }
-                }
-                if (fieldErrors.startDate) setFieldErrors((e) => ({ ...e, startDate: null }));
+        <CrossPlatformDatePicker
+          visible={showStartPicker}
+          valueYMD={startDate}
+          onClose={() => setShowStartPicker(false)}
+          onSelectYMD={(nextStart) => {
+            setStartDate(nextStart);
+            if (matchStartDay) {
+              setCycleStartDay(String(Number(nextStart.slice(8, 10))));
+              if (fieldErrors.cycleStartDay) {
+                setFieldErrors((e) => ({ ...e, cycleStartDay: null }));
               }
-            }}
-          />
-        ) : null}
+            }
+            if (fieldErrors.startDate) setFieldErrors((e) => ({ ...e, startDate: null }));
+          }}
+        />
 
         {!isLockedCycleFields ? (
           <>
@@ -522,18 +502,20 @@ export function WorkerFormScreen({ navigation, route }) {
       </View>
 
       {/* Section 3: Weekly Off */}
-      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
+      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption }]}>
         {t.workerForm.sectionWeeklyOff}
       </Text>
-      <View style={[styles.panel, SHADOW.card]}>
+      <View style={styles.panel}>
         <View style={styles.chipWrap}>
           <Pressable
             onPress={() => setWeeklyOff(null)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: weeklyOff === null }}
             style={[
               styles.chip,
               {
-                backgroundColor: weeklyOff === null ? COLORS.primary : COLORS.surfaceElevated,
-                borderColor: weeklyOff === null ? COLORS.primary : COLORS.border,
+                backgroundColor: weeklyOff === null ? COLORS.primary : COLORS.surface,
+                borderColor: weeklyOff === null ? COLORS.primary : COLORS.borderStrong,
               },
             ]}
           >
@@ -556,11 +538,13 @@ export function WorkerFormScreen({ navigation, route }) {
               <Pressable
                 key={dayName}
                 onPress={() => setWeeklyOff(idx)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: selected ? COLORS.primary : COLORS.surfaceElevated,
-                    borderColor: selected ? COLORS.primary : COLORS.border,
+                    backgroundColor: selected ? COLORS.primary : COLORS.surface,
+                    borderColor: selected ? COLORS.primary : COLORS.borderStrong,
                   },
                 ]}
               >
@@ -580,7 +564,7 @@ export function WorkerFormScreen({ navigation, route }) {
             );
           })}
         </View>
-        <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+        <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption }]}>
           {t.workerForm.weeklyOffHelp}
         </Text>
       </View>
@@ -593,18 +577,19 @@ export function WorkerFormScreen({ navigation, route }) {
         style={styles.saveBtn}
       />
 
-      {/* Lifecycle Actions when editing */}
+      {/* Mark Worker Left when editing an active worker */}
       {isEditing && !editingWorker.leftDate ? (
-        <View style={[styles.panel, SHADOW.card, styles.lifecycleCard]}>
+        <View style={[styles.panel, styles.lifecycleCard]}>
           <Text style={[styles.leftTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
             {t.workerForm.markLeftTitle}
           </Text>
-          <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+          <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption }]}>
             {t.workerForm.markLeftHelp}
           </Text>
 
           <Pressable
             onPress={() => setShowLeftPicker(true)}
+            accessibilityRole="button"
             style={[styles.dateBtn, { marginTop: SPACING.sm }]}
           >
             <MaterialIcons name="event" size={19} color={COLORS.absent} />
@@ -616,19 +601,12 @@ export function WorkerFormScreen({ navigation, route }) {
             </Text>
           </Pressable>
 
-          {showLeftPicker ? (
-            <DateTimePicker
-              value={ymdToPickerDate(leftDateDraft)}
-              mode="date"
-              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-              onChange={(event, pickedDate) => {
-                setShowLeftPicker(false);
-                if (event.type === 'set' && pickedDate) {
-                  setLeftDateDraft(pickerDateToYMD(pickedDate));
-                }
-              }}
-            />
-          ) : null}
+          <CrossPlatformDatePicker
+            visible={showLeftPicker}
+            valueYMD={leftDateDraft}
+            onClose={() => setShowLeftPicker(false)}
+            onSelectYMD={(pickedYmd) => setLeftDateDraft(pickedYmd)}
+          />
 
           <PrimaryButton
             label={t.workerForm.markLeftButton}
@@ -640,48 +618,6 @@ export function WorkerFormScreen({ navigation, route }) {
             style={styles.actionGap}
           />
         </View>
-      ) : isEditing && editingWorker.leftDate ? (
-        <View style={[styles.panel, SHADOW.card, styles.lifecycleCard]}>
-          <Text style={[styles.rejoinTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
-            {t.workerForm.rejoinTitle}
-          </Text>
-          <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
-            {t.workerForm.rejoinHelp}
-          </Text>
-          <PrimaryButton
-            label={t.workerForm.rejoinButton}
-            onPress={handleRejoinConfirm}
-            variant="soft"
-            size="sm"
-            disabled={submitting}
-            icon="person-add"
-            style={styles.actionGap}
-          />
-        </View>
-      ) : null}
-
-      {isEditing ? (
-        <PrimaryButton
-          label={t.workerForm.deleteWorkerButton}
-          onPress={() =>
-            confirmDeleteWorker({
-              worker: editingWorker,
-              language,
-              onStart: () => {
-                setSubmitting(true);
-                setServerError('');
-              },
-              onSuccess: () => navigation.popToTop(),
-              onError: (msg) => setServerError(msg),
-              onFinally: () => setSubmitting(false),
-            })
-          }
-          variant="subtleDanger"
-          size="sm"
-          disabled={submitting}
-          icon="delete-forever"
-          style={styles.deleteBtn}
-        />
       ) : null}
     </ScreenContainer>
   );
@@ -689,18 +625,18 @@ export function WorkerFormScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   sectionHeader: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
     textTransform: 'uppercase',
     letterSpacing: 0.7,
-    marginBottom: SPACING.xs + 2,
+    marginBottom: SPACING.xs,
     marginTop: SPACING.sm,
   },
   panel: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     padding: SPACING.md,
     marginBottom: SPACING.md,
   },
@@ -721,12 +657,12 @@ const styles = StyleSheet.create({
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.xs + 3,
+    gap: SPACING.sm,
     marginBottom: SPACING.sm,
   },
   chip: {
-    minHeight: 44,
-    borderRadius: RADII.pill,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.md,
     borderWidth: 1,
     paddingHorizontal: SPACING.md,
     justifyContent: 'center',
@@ -757,9 +693,9 @@ const styles = StyleSheet.create({
   },
   helpText: {
     marginTop: SPACING.xs,
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
-    lineHeight: 20,
+    lineHeight: 21,
   },
   ratePreviewPill: {
     flexDirection: 'row',
@@ -791,14 +727,7 @@ const styles = StyleSheet.create({
     fontSize: TYPE.title,
     color: COLORS.absent,
   },
-  rejoinTitle: {
-    fontSize: TYPE.title,
-    color: COLORS.primary,
-  },
   actionGap: {
     marginTop: SPACING.md,
-  },
-  deleteBtn: {
-    marginBottom: SPACING.lg,
   },
 });
