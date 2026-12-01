@@ -73,6 +73,14 @@ export function buildSalarySlipText({
   }
 
   if (!isPaid && summary.isCycleRunning) {
+    if (summary.daysToDate > 0 && summary.earnedToDate !== undefined) {
+      lines.push(
+        formatTemplate(t.workerDetail.earnedSoFar, {
+          days: summary.daysToDate,
+          amount: formatRupees(summary.earnedToDate),
+        })
+      );
+    }
     lines.push(s.runningNote);
   }
 

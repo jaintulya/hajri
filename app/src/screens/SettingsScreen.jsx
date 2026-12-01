@@ -1,165 +1,105 @@
-import React, { useCallback, useState } from 'react';
-import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
-import {
-  clearAllLocalData,
-  exportLocalBackup,
-  getLocalStats,
-  importLocalBackup,
-} from '../local/localDb';
+import { COLORS, RADII, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
+import { LANGUAGES as LANG_OPTIONS } from '../strings';
 import { useLanguage } from '../context/LanguageContext';
-import { formatTemplate, LANGUAGES as LANG_OPTIONS } from '../strings';
-import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
-import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
+import { useAuth } from '../context/AuthContext';
+import { useConfirm } from '../context/ConfirmContext';
+import { ScreenContainer } from '../components/ScreenContainer';
 import { PrimaryButton } from '../components/PrimaryButton';
-import { SegmentedTabs } from '../components/LedgerUI';
-import { RestoreBackupModal } from '../components/RestoreBackupModal';
+import { InlineBanner, SegmentedTabs } from '../components/LedgerUI';
 
-export function SettingsScreen({ navigation }) {
+export function SettingsScreen() {
   const { language, setLanguage, textSize, setTextSize, t, fonts, type } = useLanguage();
-  const [clearing, setClearing] = useState(false);
-  const [stats, setStats] = useState({ workersCount: 0, settlementsCount: 0 });
-  const [exporting, setExporting] = useState(false);
-  const [restoreVisible, setRestoreVisible] = useState(false);
-  const [restoring, setRestoring] = useState(false);
-  const [restoreError, setRestoreError] = useState('');
-  const [backupNotice, setBackupNotice] = useState(null);
+  const { user, logout } = useAuth();
+  const { showConfirm } = useConfirm();
 
-  const refreshStats = useCallback(async () => {
-    const res = await getLocalStats();
-    if (res) setStats(res);
-  }, []);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [actionError, setActionError] = useState('');
 
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      getLocalStats()
-        .then((res) => {
-          if (active && res) setStats(res);
-        })
-        .catch(() => {});
-      return () => {
-        active = false;
-      };
-    }, [])
-  );
-
-  async function handleExportBackup() {
-    if (exporting) return;
-    setBackupNotice(null);
-    if (stats.workersCount === 0) {
-      setBackupNotice({ tone: 'error', message: t.settings.exportEmptyError });
-      return;
-    }
-    setExporting(true);
+  async function handleLogout() {
+    if (loggingOut) return;
+    setActionError('');
+    setLoggingOut(true);
     try {
-      const json = await exportLocalBackup();
-      await Share.share({
-        message: json,
-        title: t.settings.exportBackupButton,
-      });
-    } catch {
-      setBackupNotice({ tone: 'error', message: t.common.shareFailed });
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  async function handleRestoreBackup(rawText) {
-    if (restoring) return;
-    setRestoring(true);
-    setRestoreError('');
-    try {
-      const result = await importLocalBackup(rawText);
-      setRestoreVisible(false);
-      await refreshStats();
-      setBackupNotice({
-        tone: 'success',
-        message: formatTemplate(t.settings.restoreSuccess, {
-          workers: result.workersCount,
-        }),
-      });
+      await logout();
     } catch (err) {
-      setRestoreError(err && err.message ? err.message : t.common.unexpectedError);
-    } finally {
-      setRestoring(false);
+      setActionError(err && err.message ? err.message : t.common.unexpectedError);
+      setLoggingOut(false);
     }
   }
 
-  function confirmClearData() {
-    if (clearing) return;
-    Alert.alert(t.settings.clearDataConfirmTitle, t.settings.clearDataConfirmBody, [
-      { text: t.common.cancel, style: 'cancel' },
-      {
-        text: t.settings.clearDataConfirmAction,
-        style: 'destructive',
-        onPress: async () => {
-          setClearing(true);
-          try {
-            await clearAllLocalData();
-            setStats({ workersCount: 0, settlementsCount: 0 });
-            setBackupNotice(null);
-            navigation.navigate('TodayTab');
-          } finally {
-            setClearing(false);
-          }
+  const isGoogleOnly = Boolean(user && user.email && !user.mobile);
+
+  function confirmLogout() {
+    if (loggingOut) return;
+    showConfirm({
+      title: t.settings.logoutConfirmTitle,
+      message: isGoogleOnly ? t.settings.logoutGoogleConfirmBody : t.settings.logoutConfirmBody,
+      buttons: [
+        { text: t.common.cancel, style: 'cancel' },
+        {
+          text: t.settings.logoutConfirmAction,
+          style: 'destructive',
+          onPress: handleLogout,
         },
-      },
-    ]);
+      ],
+    });
   }
+
+  const contactLabel = isGoogleOnly ? t.auth.emailLabel : t.auth.mobileLabel;
+  const contactDisplay = isGoogleOnly
+    ? user.email
+    : user && user.mobile
+      ? `+91 ${user.mobile}`
+      : '—';
+  const nameDisplay = user && user.name ? user.name : '—';
 
   return (
     <ScreenContainer>
-      <Text style={[styles.pageTitle, { fontFamily: fonts.bold, fontSize: Math.max(26, type.heading + 2) }]}>
+      <Text style={[styles.pageTitle, { fontFamily: fonts.bold, fontSize: type.heading + 2 }]}>
         {t.settings.title}
       </Text>
+
+      {actionError ? (
+        <View style={styles.bannerWrap}>
+          <InlineBanner tone="error" message={actionError} />
+        </View>
+      ) : null}
 
       <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.settings.accountSection}
       </Text>
-      <View style={[styles.sectionBox, SHADOW.card]}>
+      <View style={styles.sectionBox}>
         <View style={styles.infoRow}>
           <View style={[styles.iconTile, { backgroundColor: COLORS.primaryTint }]}>
             <MaterialIcons name="person-outline" size={20} color={COLORS.primary} />
           </View>
           <View style={styles.rowTextWrap}>
             <Text style={[styles.rowKey, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-              {t.settings.modeLabel}
+              {t.settings.accountHolderLabel}
             </Text>
             <Text style={[styles.rowVal, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-              {t.settings.modeGuest}
+              {nameDisplay}
             </Text>
           </View>
         </View>
 
         <View style={[styles.infoRow, styles.rowDivider]}>
           <View style={[styles.iconTile, { backgroundColor: COLORS.presentTint }]}>
-            <MaterialIcons name="smartphone" size={20} color={COLORS.present} />
+            <MaterialIcons
+              name={isGoogleOnly ? 'mail-outline' : 'phone-android'}
+              size={20}
+              color={COLORS.present}
+            />
           </View>
           <View style={styles.rowTextWrap}>
             <Text style={[styles.rowKey, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-              {t.settings.storageLabel}
+              {contactLabel}
             </Text>
-            <Text style={[styles.rowVal, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-              {t.settings.storageDevice}
-            </Text>
-          </View>
-        </View>
-
-        <View style={[styles.infoRow, styles.rowDivider]}>
-          <View style={[styles.iconTile, { backgroundColor: COLORS.halfTint }]}>
-            <MaterialIcons name="folder-open" size={20} color={COLORS.half} />
-          </View>
-          <View style={styles.rowTextWrap}>
-            <Text style={[styles.rowKey, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-              {t.settings.recordsLabel}
-            </Text>
-            <Text style={[styles.rowVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
-              {formatTemplate(t.settings.recordsSummary, {
-                workers: stats.workersCount,
-                payments: stats.settlementsCount,
-              })}
+            <Text style={[styles.rowVal, !isGoogleOnly && TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
+              {contactDisplay}
             </Text>
           </View>
         </View>
@@ -168,7 +108,7 @@ export function SettingsScreen({ navigation }) {
       <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.settings.languageSection}
       </Text>
-      <View style={[styles.sectionBox, SHADOW.card]}>
+      <View style={styles.sectionBox}>
         <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
           {t.settings.languageHelp}
         </Text>
@@ -204,7 +144,7 @@ export function SettingsScreen({ navigation }) {
                 </Text>
                 <MaterialIcons
                   name={selected ? 'check-circle' : 'radio-button-unchecked'}
-                  size={19}
+                  size={20}
                   color={selected ? COLORS.surface : COLORS.mutedInk}
                 />
               </Pressable>
@@ -216,7 +156,7 @@ export function SettingsScreen({ navigation }) {
       <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.settings.textSizeLabel}
       </Text>
-      <View style={[styles.sectionBox, SHADOW.card]}>
+      <View style={styles.sectionBox}>
         <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
           {t.settings.textSizeHelp}
         </Text>
@@ -232,42 +172,9 @@ export function SettingsScreen({ navigation }) {
       </View>
 
       <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
-        {t.settings.backupSection}
-      </Text>
-      <View style={[styles.sectionBox, SHADOW.card]}>
-        {backupNotice ? (
-          <View style={styles.bannerGap}>
-            <InlineBanner tone={backupNotice.tone} message={backupNotice.message} />
-          </View>
-        ) : null}
-
-        <View style={styles.backupActions}>
-          <PrimaryButton
-            label={t.settings.exportBackupButton}
-            onPress={handleExportBackup}
-            variant="soft"
-            size="sm"
-            icon="upload-file"
-            loading={exporting}
-          />
-          <PrimaryButton
-            label={t.settings.restoreBackupButton}
-            onPress={() => {
-              setRestoreError('');
-              setBackupNotice(null);
-              setRestoreVisible(true);
-            }}
-            variant="outlined"
-            size="sm"
-            icon="restore"
-          />
-        </View>
-      </View>
-
-      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.settings.aboutSection}
       </Text>
-      <View style={[styles.sectionBox, SHADOW.card]}>
+      <View style={styles.sectionBox}>
         <Text style={[styles.aboutText, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
           {t.settings.aboutText}
         </Text>
@@ -277,21 +184,12 @@ export function SettingsScreen({ navigation }) {
       </View>
 
       <PrimaryButton
-        label={t.settings.clearDataButton}
-        onPress={confirmClearData}
+        label={t.settings.logoutButton}
+        onPress={confirmLogout}
         variant="subtleDanger"
-        size="sm"
-        icon="delete-forever"
-        loading={clearing}
-        style={styles.clearBtn}
-      />
-
-      <RestoreBackupModal
-        visible={restoreVisible}
-        restoring={restoring}
-        serverError={restoreError}
-        onClose={() => setRestoreVisible(false)}
-        onRestore={handleRestoreBackup}
+        icon="logout"
+        loading={loggingOut}
+        style={styles.logoutBtn}
       />
     </ScreenContainer>
   );
@@ -301,6 +199,9 @@ const styles = StyleSheet.create({
   pageTitle: {
     fontSize: 26,
     color: COLORS.ink,
+    marginBottom: SPACING.md,
+  },
+  bannerWrap: {
     marginBottom: SPACING.md,
   },
   sectionLabel: {
@@ -315,7 +216,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     marginBottom: SPACING.md,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.xs + 2,
@@ -327,9 +228,9 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm + 2,
   },
   iconTile: {
-    width: 38,
-    height: 38,
-    borderRadius: RADII.sm + 2,
+    width: 40,
+    height: 40,
+    borderRadius: RADII.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -356,7 +257,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   langRow: {
-    gap: SPACING.xs + 3,
+    gap: SPACING.sm,
     paddingBottom: SPACING.sm,
   },
   langBtn: {
@@ -375,17 +276,10 @@ const styles = StyleSheet.create({
   textSizeTabs: {
     marginBottom: SPACING.sm,
   },
-  bannerGap: {
-    paddingTop: SPACING.xs + 2,
-  },
-  backupActions: {
-    gap: SPACING.xs + 3,
-    paddingVertical: SPACING.sm,
-  },
   aboutText: {
     fontSize: TYPE.body - 1,
     color: COLORS.ink,
-    lineHeight: 22,
+    lineHeight: 23,
     paddingTop: SPACING.xs + 2,
     paddingBottom: SPACING.xs,
   },
@@ -394,8 +288,8 @@ const styles = StyleSheet.create({
     color: COLORS.mutedInk,
     paddingBottom: SPACING.xs + 2,
   },
-  clearBtn: {
+  logoutBtn: {
     marginTop: SPACING.xs,
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.lg,
   },
 });
