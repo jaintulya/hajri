@@ -17,6 +17,8 @@ import {
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { COLORS } from './src/theme';
 import { LanguageProvider } from './src/context/LanguageContext';
+import { ConfirmProvider } from './src/context/ConfirmContext';
+import { AuthProvider } from './src/context/AuthContext';
 import { RootNavigator } from './src/navigation/RootNavigator';
 
 export default function App() {
@@ -42,8 +44,12 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <LanguageProvider>
-        <StatusBar style="dark" backgroundColor={COLORS.background} />
-        <RootNavigator />
+        <ConfirmProvider>
+          <AuthProvider>
+            <StatusBar style="dark" backgroundColor={COLORS.background} />
+            <RootNavigator />
+          </AuthProvider>
+        </ConfirmProvider>
       </LanguageProvider>
     </SafeAreaProvider>
   );
