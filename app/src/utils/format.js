@@ -6,6 +6,12 @@ const MONTHS_BY_LANG = {
   gu: ['જાન્યુ', 'ફેબ્રુ', 'માર્ચ', 'એપ્રિ', 'મે', 'જૂન', 'જુલા', 'ઓગ', 'સપ્ટે', 'ઓક્ટો', 'નવે', 'ડિસે'],
 };
 
+const MONTHS_FULL_BY_LANG = {
+  en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  hi: ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'],
+  gu: ['જાન્યુઆરી', 'ફેબ્રુઆરી', 'માર્ચ', 'એપ્રિલ', 'મે', 'જૂન', 'જુલાઈ', 'ઓગસ્ટ', 'સપ્ટેમ્બર', 'ઓક્ટોબર', 'નવેમ્બર', 'ડિસેમ્બર'],
+};
+
 const MS_PER_DAY = 86400000;
 
 function daysInMonthUTC(year, month) {
@@ -139,6 +145,23 @@ export function formatDateWithDay(ymd, { language = 'en' } = {}) {
   const dayName = days[utc.getUTCDay()];
   const monthName = months[Number(mStr) - 1];
   return `${dayName}, ${Number(dStr)} ${monthName} ${yStr}`;
+}
+
+export function getDateHeroParts(ymd, { language = 'en' } = {}) {
+  if (typeof ymd !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+    return { dayNum: '', monthFull: '', weekdayFull: '', yearStr: '' };
+  }
+  const daysFull = getStrings(language).daysFull;
+  const monthsFull = MONTHS_FULL_BY_LANG[language] || MONTHS_FULL_BY_LANG.en;
+  const [yStr, mStr, dStr] = ymd.split('-');
+  const monthIndex = Number(mStr) - 1;
+  const utc = new Date(Date.UTC(Number(yStr), monthIndex, Number(dStr)));
+  return {
+    dayNum: String(Number(dStr)),
+    monthFull: monthsFull[monthIndex] || mStr,
+    weekdayFull: daysFull[utc.getUTCDay()] || '',
+    yearStr: yStr,
+  };
 }
 
 /**

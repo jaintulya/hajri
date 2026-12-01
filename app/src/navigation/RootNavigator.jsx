@@ -1,12 +1,13 @@
 import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { MaterialIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS } from '../theme';
+import { COLORS, RADII, SHADOW, TOUCH, getLineHeight } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { triggerLightHaptic } from '../utils/feedback';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { ErrorState, LoadingState } from '../components/StatusViews';
 import { LoginScreen } from '../screens/LoginScreen';
@@ -23,41 +24,83 @@ const AuthStack = createNativeStackNavigator();
 const AppStack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-function MainTabs() {
-  const { t, fonts, type } = useLanguage();
+function FloatingTabBar({ state, descriptors, navigation }) {
+  const { fonts, language, type } = useLanguage();
   const insets = useSafeAreaInsets();
+  const labelSize = Math.min(17, Math.max(14, type.label));
+
+  return (
+    <View
+      style={[
+        styles.tabFooter,
+        { paddingBottom: Math.max(12, insets.bottom) },
+      ]}
+    >
+      <View style={[styles.floatingPill, SHADOW.floating]}>
+        {state.routes.map((route, index) => {
+          const { options } = descriptors[route.key];
+          const label =
+            options.tabBarLabel !== undefined
+              ? options.tabBarLabel
+              : options.title !== undefined
+                ? options.title
+                : route.name;
+          const isFocused = state.index === index;
+
+          const onPress = () => {
+            const event = navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              triggerLightHaptic();
+              navigation.navigate(route.name, route.params);
+            }
+          };
+
+          return (
+            <Pressable
+              key={route.key}
+              onPress={onPress}
+              accessibilityRole="tab"
+              accessibilityLabel={label}
+              accessibilityState={isFocused ? { selected: true } : {}}
+              style={({ pressed }) => [
+                styles.tabBtn,
+                isFocused && styles.tabBtnActive,
+                { opacity: !isFocused && pressed ? 0.78 : 1 },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                style={{
+                  fontSize: labelSize,
+                  lineHeight: getLineHeight(labelSize, language),
+                  fontFamily: isFocused ? fonts.bold : fonts.medium,
+                  color: isFocused ? COLORS.primary : COLORS.textOnBlue,
+                  textAlign: 'center',
+                }}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function MainTabs() {
+  const { t } = useLanguage();
 
   return (
     <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.mutedInk,
-        tabBarStyle: {
-          backgroundColor: COLORS.surface,
-          borderTopColor: COLORS.border,
-          borderTopWidth: 1,
-          height: (type.caption > 15 ? 78 : 74) + insets.bottom,
-          paddingTop: 4,
-          paddingBottom: Math.max(6, insets.bottom),
-          elevation: 0,
-        },
-        tabBarItemStyle: {
-          paddingVertical: 2,
-        },
-        tabBarLabelStyle: {
-          fontFamily: fonts.semiBold,
-          fontSize: type.caption,
-          lineHeight: type.caption + 4,
-          marginBottom: 2,
-        },
-        tabBarIcon: ({ color, size }) => {
-          let name = 'fact-check';
-          if (route.name === 'WorkersTab') name = 'people';
-          else if (route.name === 'SettingsTab') name = 'settings';
-          return <MaterialIcons name={name} size={size || 24} color={color} />;
-        },
-      })}
+      tabBar={(props) => <FloatingTabBar {...props} />}
+      screenOptions={{ headerShown: false }}
     >
       <Tab.Screen
         name="TodayTab"
@@ -106,8 +149,8 @@ export function RootNavigator() {
   const stackHeaderOptions = {
     headerShown: true,
     headerShadowVisible: false,
-    headerStyle: { backgroundColor: COLORS.surfaceElevated },
-    headerTintColor: COLORS.ink,
+    headerStyle: { backgroundColor: COLORS.primary },
+    headerTintColor: COLORS.textOnBlue,
     headerTitleStyle: { fontFamily: fonts.bold, fontSize: type.title },
   };
 
@@ -118,7 +161,7 @@ export function RootNavigator() {
           key={user.id}
           screenOptions={{
             headerShown: false,
-            contentStyle: { backgroundColor: COLORS.background },
+            contentStyle: { backgroundColor: COLORS.page },
           }}
         >
           <AppStack.Screen name="MainTabs" component={MainTabs} />
@@ -149,7 +192,7 @@ export function RootNavigator() {
         <AuthStack.Navigator
           screenOptions={{
             headerShown: false,
-            contentStyle: { backgroundColor: COLORS.background },
+            contentStyle: { backgroundColor: COLORS.primary },
           }}
         >
           <AuthStack.Screen name="Login" component={LoginScreen} />
@@ -160,3 +203,30 @@ export function RootNavigator() {
     </NavigationContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  tabFooter: {
+    backgroundColor: COLORS.page,
+    paddingHorizontal: 16,
+    paddingTop: 6,
+  },
+  floatingPill: {
+    minHeight: 64,
+    padding: 8,
+    borderRadius: RADII.nav,
+    backgroundColor: COLORS.primary,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  tabBtn: {
+    flex: 1,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBtnActive: {
+    backgroundColor: COLORS.surface,
+  },
+});

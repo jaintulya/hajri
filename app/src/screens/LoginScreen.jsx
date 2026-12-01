@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { isValidPin, isValidUsername } from '../utils/format';
@@ -80,16 +80,6 @@ export function LoginScreen({ navigation, route }) {
       switchActionLabel={t.auth.createAccountLink}
       onSwitchPress={() => navigation.navigate('Register', { prefillUsername: username.trim() })}
       submitting={isBusy}
-      footerSlot={
-        <View style={styles.previewWrap}>
-          <PrimaryButton
-            label={t.preview.openButton}
-            variant="text"
-            onPress={() => navigation.navigate('ButtonsPreview')}
-            style={styles.previewBtn}
-          />
-        </View>
-      }
     >
       <FormField
         label={t.auth.usernameLabel}
@@ -149,12 +139,5 @@ export function LoginScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   submitBtn: {
     marginTop: 4,
-  },
-  previewWrap: {
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  previewBtn: {
-    alignSelf: 'center',
   },
 });

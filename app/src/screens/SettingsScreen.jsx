@@ -228,15 +228,6 @@ export function SettingsScreen({ navigation }) {
       </View>
 
       <PrimaryButton
-        label={t.preview.openButton}
-        onPress={() => navigation.navigate('ButtonsPreview')}
-        variant="outlined"
-        size="sm"
-        icon="palette"
-        style={{ marginBottom: 12 }}
-      />
-
-      <PrimaryButton
         label={t.settings.logoutButton}
         onPress={confirmLogout}
         variant="subtleDanger"

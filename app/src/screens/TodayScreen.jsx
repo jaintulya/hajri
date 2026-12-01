@@ -1,40 +1,68 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
+  FlatList,
+  Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import Svg, { Circle, G } from 'react-native-svg';
 import { apiFetch } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import {
   addDaysYMD,
-  formatDateWithDay,
-  formatRupees,
+  getDateHeroParts,
   getTodayKolkataLocal,
 } from '../utils/format';
-import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
+import { triggerLightHaptic, useReduceMotion } from '../utils/feedback';
+import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, getLineHeight } from '../theme';
+import { AttendanceButtons } from '../components/AttendanceButtons';
+import { BackArrowIcon, PlusIcon, TallyLogoMark } from '../components/HajriIcons';
+import { FilterPills, HeaderButton, PrimaryButton } from '../components/PrimaryButton';
 import { InlineBanner } from '../components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '../components/StatusViews';
 import { CrossPlatformDatePicker } from '../components/CrossPlatformDatePicker';
 import { MoreMarkModal } from '../components/MoreMarkModal';
 import { GiveHolidayModal } from '../components/GiveHolidayModal';
 import { AddEntryModal } from '../components/AddEntryModal';
-import { AvatarBadge, LanguagePickerModal, SegmentedTabs } from '../components/LedgerUI';
+import { LanguagePickerModal } from '../components/LedgerUI';
+import { UndoBar } from '../components/UndoBar';
 
-const STAMP_ACCENT = {
-  present: COLORS.present,
-  half: COLORS.half,
-  absent: COLORS.absent,
-  paid_leave: COLORS.paidLeave,
-  holiday: COLORS.holiday,
+const RING_SIZE = 92;
+const RING_RADIUS = 39;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+const STATUS_STYLE = {
+  present: {
+    bg: COLORS.presentTint,
+    ink: COLORS.present,
+  },
+  half: {
+    bg: COLORS.halfTint,
+    ink: COLORS.half,
+  },
+  absent: {
+    bg: COLORS.absentTint,
+    ink: COLORS.absent,
+  },
+  paid_leave: {
+    bg: COLORS.paidLeaveTint,
+    ink: COLORS.paidLeave,
+  },
+  holiday: {
+    bg: COLORS.holidayTint,
+    ink: COLORS.holiday,
+  },
 };
 
 function computeVisibleCounts(workers) {
@@ -54,8 +82,407 @@ function computeVisibleCounts(workers) {
   return { marked, pending, weeklyOffUnmarked };
 }
 
+function TodayProgressRing({ marked, total, labelWord }) {
+  const { fonts, language, type } = useLanguage();
+  const reduceMotion = useReduceMotion();
+  const ratio = total > 0 ? Math.min(1, marked / total) : 0;
+  const targetOffset = RING_CIRCUMFERENCE * (1 - ratio);
+
+  const offsetAnim = useRef(new Animated.Value(targetOffset)).current;
+  const [dashOffset, setDashOffset] = useState(targetOffset);
+
+  useEffect(() => {
+    const id = offsetAnim.addListener(({ value }) => {
+      setDashOffset(value);
+    });
+    return () => {
+      offsetAnim.removeListener(id);
+    };
+  }, [offsetAnim]);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      offsetAnim.stopAnimation();
+      offsetAnim.setValue(targetOffset);
+      setDashOffset(targetOffset);
+      return;
+    }
+    Animated.timing(offsetAnim, {
+      toValue: targetOffset,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [offsetAnim, reduceMotion, targetOffset]);
+
+  const countSize = Math.min(26, type.workerName + 3);
+  const subSize = Math.max(12, type.micro);
+
+  return (
+    <View
+      style={styles.ringWrap}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${marked} of ${total} ${labelWord}`}
+    >
+      <Svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}>
+        <G rotation={-90} originX={RING_SIZE / 2} originY={RING_SIZE / 2}>
+          <Circle
+            cx={RING_SIZE / 2}
+            cy={RING_SIZE / 2}
+            r={RING_RADIUS}
+            fill="none"
+            stroke={COLORS.ringTrack}
+            strokeWidth={10}
+          />
+          <Circle
+            cx={RING_SIZE / 2}
+            cy={RING_SIZE / 2}
+            r={RING_RADIUS}
+            fill="none"
+            stroke={COLORS.marigold}
+            strokeWidth={10}
+            strokeLinecap="round"
+            strokeDasharray={[RING_CIRCUMFERENCE]}
+            strokeDashoffset={dashOffset}
+          />
+        </G>
+      </Svg>
+
+      <View style={styles.ringCenter} pointerEvents="none">
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={[
+            TABULAR_NUMS,
+            {
+              fontSize: countSize,
+              lineHeight: Math.ceil(countSize * 1.1),
+              fontFamily: fonts.extraBold,
+              color: COLORS.textOnBlue,
+            },
+          ]}
+        >
+          {`${marked}/${total}`}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={{
+            fontSize: subSize,
+            lineHeight: getLineHeight(subSize, language),
+            fontFamily: fonts.regular,
+            color: COLORS.textOnBlueMuted,
+          }}
+        >
+          {labelWord}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const WorkerTodayCard = React.memo(function WorkerTodayCard({
+  worker,
+  index,
+  isFuture,
+  isBusy,
+  onSelectStatus,
+  onOpenDetail,
+  onOpenMore,
+}) {
+  const { t, fonts, language, type } = useLanguage();
+  const reduceMotion = useReduceMotion();
+
+  const [expanded, setExpanded] = useState(false);
+  const collapseAnim = useRef(new Animated.Value(1)).current;
+  const collapseTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (collapseTimerRef.current) clearTimeout(collapseTimerRef.current);
+    };
+  }, []);
+
+  // Reset manual expansion if status is cleared externally (e.g. Undo / Clear)
+  useEffect(() => {
+    if (!worker.status) {
+      setExpanded(false);
+    }
+  }, [worker.status]);
+
+  function handleTapStatus(nextStatus) {
+    if (collapseTimerRef.current) clearTimeout(collapseTimerRef.current);
+    onSelectStatus(worker, nextStatus);
+
+    if (reduceMotion) {
+      setExpanded(false);
+      return;
+    }
+
+    // Wait 180ms so the user sees the 150ms button solid fill + tick, then shrink cleanly in 200ms
+    collapseTimerRef.current = setTimeout(() => {
+      collapseAnim.setValue(0.88);
+      setExpanded(false);
+      Animated.timing(collapseAnim, {
+        toValue: 1,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: Platform.OS !== 'web',
+      }).start();
+    }, 180);
+  }
+
+  const hasStatus = Boolean(worker.status);
+  const showCollapsedRow = hasStatus && !expanded;
+
+  if (showCollapsedRow) {
+    const theme = STATUS_STYLE[worker.status] || STATUS_STYLE.holiday;
+    const tilt = index % 2 === 0 ? '-7deg' : '6deg';
+    const nameSize = Math.max(18, type.body + 1);
+    const subSize = type.small;
+    const stampText = t.statusStamps[worker.status] || '•';
+    const statusLabel = t.statuses[worker.status] || '';
+
+    return (
+      <Animated.View
+        style={[
+          styles.stampedRow,
+          {
+            backgroundColor: theme.bg,
+            opacity: collapseAnim,
+            transform: [
+              {
+                scaleY: collapseAnim.interpolate({
+                  inputRange: [0.88, 1],
+                  outputRange: [1.06, 1],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            onOpenDetail(worker);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`${worker.name}, ${statusLabel}. ${t.today.openAccountHint}`}
+          style={({ pressed }) => [
+            styles.stampedMainPress,
+            { opacity: pressed ? 0.78 : 1 },
+          ]}
+        >
+          <View
+            style={[
+              styles.stampSquare,
+              { borderColor: theme.ink, transform: [{ rotate: tilt }] },
+            ]}
+          >
+            <Text
+              style={{
+                fontSize: 20,
+                lineHeight: 24,
+                fontFamily: fonts.extraBold,
+                color: theme.ink,
+              }}
+            >
+              {stampText}
+            </Text>
+          </View>
+
+          <View style={styles.stampedTextCol}>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: nameSize,
+                lineHeight: getLineHeight(nameSize, language),
+                fontFamily: fonts.extraBold,
+                color: COLORS.ink,
+              }}
+            >
+              {worker.name}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: subSize,
+                lineHeight: getLineHeight(subSize, language),
+                fontFamily: fonts.medium,
+                color: theme.ink,
+              }}
+            >
+              {worker.isLocked
+                ? `${statusLabel} • ${t.today.paidLockedTag}`
+                : statusLabel}
+            </Text>
+          </View>
+        </Pressable>
+
+        {!worker.isLocked ? (
+          <PrimaryButton
+            label={t.today.changeAction}
+            variant="text"
+            onPress={() => setExpanded(true)}
+            style={styles.changeBtn}
+          />
+        ) : (
+          <View style={styles.lockIconBox}>
+            <MaterialIcons name="lock" size={18} color={COLORS.primary} />
+          </View>
+        )}
+      </Animated.View>
+    );
+  }
+
+  const isHouse = worker.category === 'house';
+  const avatarBg = isHouse ? COLORS.absentTint : COLORS.paidLeaveTint;
+  const avatarInk = isHouse ? COLORS.absent : COLORS.primary;
+  const initial = (worker.name || '?').trim().slice(0, 1).toUpperCase();
+  const categoryWord = isHouse ? t.common.house : t.common.business;
+  const nameSize = type.workerName;
+  const roleSize = type.small;
+  const tagSize = Math.max(12, type.micro);
+
+  return (
+    <View
+      style={[
+        styles.workerCard,
+        SHADOW.card,
+        worker.isWeeklyOff && !worker.status && styles.weeklyOffCard,
+      ]}
+    >
+      <View style={styles.cardHeaderRow}>
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            onOpenDetail(worker);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`${worker.name}, ${worker.role}. ${t.today.openAccountHint}`}
+          style={({ pressed }) => [
+            styles.cardMetaPress,
+            { opacity: pressed ? 0.78 : 1 },
+          ]}
+        >
+          <View style={[styles.squareAvatar, { backgroundColor: avatarBg }]}>
+            <Text
+              style={{
+                fontSize: 22,
+                lineHeight: 26,
+                fontFamily: fonts.extraBold,
+                color: avatarInk,
+              }}
+            >
+              {initial}
+            </Text>
+          </View>
+
+          <View style={styles.cardTitleCol}>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: nameSize,
+                lineHeight: getLineHeight(nameSize, language),
+                fontFamily: fonts.extraBold,
+                color: COLORS.ink,
+              }}
+            >
+              {worker.name}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: roleSize,
+                lineHeight: getLineHeight(roleSize, language),
+                fontFamily: fonts.regular,
+                color: COLORS.secondaryInk,
+              }}
+            >
+              {`${worker.role} • ${categoryWord}`}
+            </Text>
+          </View>
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            onOpenMore(worker.id);
+          }}
+          disabled={worker.isLocked || isBusy}
+          accessibilityRole="button"
+          accessibilityLabel={`${t.today.more} ${worker.name}`}
+          style={({ pressed }) => [
+            styles.moreBtn,
+            { opacity: worker.isLocked ? 0.45 : pressed ? 0.72 : 1 },
+          ]}
+        >
+          <MaterialIcons name="more-horiz" size={20} color={COLORS.primary} />
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: Math.max(12, type.small - 1),
+              lineHeight: getLineHeight(Math.max(12, type.small - 1), language),
+              fontFamily: fonts.bold,
+              color: COLORS.primary,
+            }}
+          >
+            {t.today.more}
+          </Text>
+        </Pressable>
+      </View>
+
+      {worker.isWeeklyOff || worker.isLocked ? (
+        <View style={styles.tagRow}>
+          {worker.isWeeklyOff ? (
+            <View style={[styles.tagChip, { backgroundColor: COLORS.holidayTint }]}>
+              <Text
+                style={{
+                  fontSize: tagSize,
+                  lineHeight: getLineHeight(tagSize, language),
+                  fontFamily: fonts.semiBold,
+                  color: COLORS.holiday,
+                }}
+              >
+                {t.today.weeklyOffTag}
+              </Text>
+            </View>
+          ) : null}
+
+          {worker.isLocked ? (
+            <View style={[styles.tagChip, { backgroundColor: COLORS.paidLeaveTint }]}>
+              <Text
+                style={{
+                  fontSize: tagSize,
+                  lineHeight: getLineHeight(tagSize, language),
+                  fontFamily: fonts.bold,
+                  color: COLORS.primary,
+                }}
+              >
+                {t.today.paidLockedTag}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={styles.attendanceWrap}>
+        <AttendanceButtons
+          workerName={worker.name}
+          selectedStatus={worker.status}
+          disabled={worker.isLocked || isFuture || isBusy}
+          onSelect={handleTapStatus}
+        />
+      </View>
+    </View>
+  );
+});
+
 export function TodayScreen({ navigation }) {
   const { t, fonts, language, type } = useLanguage();
+  const { width: winWidth } = useWindowDimensions();
+  const reduceMotion = useReduceMotion();
 
   const [selectedDate, setSelectedDate] = useState(() => getTodayKolkataLocal());
   const [serverToday, setServerToday] = useState(() => getTodayKolkataLocal());
@@ -85,6 +512,21 @@ export function TodayScreen({ navigation }) {
 
   const [undoState, setUndoState] = useState(null);
   const undoTimerRef = useRef(null);
+
+  // One-time 250ms content sheet rise entrance animation
+  const sheetRiseAnim = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      sheetRiseAnim.setValue(1);
+      return;
+    }
+    Animated.timing(sheetRiseAnim, {
+      toValue: 1,
+      duration: 250,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [reduceMotion, sheetRiseAnim]);
 
   const clearUndo = useCallback(() => {
     if (undoTimerRef.current) {
@@ -154,6 +596,16 @@ export function TodayScreen({ navigation }) {
 
   const isFuture = selectedDate > serverToday;
 
+  const categoryCounts = useMemo(() => {
+    let house = 0;
+    let business = 0;
+    for (const w of workers) {
+      if (w.category === 'house') house += 1;
+      else if (w.category === 'business') business += 1;
+    }
+    return { all: workers.length, house, business };
+  }, [workers]);
+
   const categoryWorkers = useMemo(() => {
     if (filter === 'all') return workers;
     return workers.filter((w) => w.category === filter);
@@ -171,70 +623,87 @@ export function TodayScreen({ navigation }) {
 
   const counts = useMemo(() => computeVisibleCounts(categoryWorkers), [categoryWorkers]);
 
-  const progressRatio = useMemo(() => {
-    const eligibleCount = counts.marked + counts.pending;
-    if (eligibleCount <= 0) return 0;
-    return Math.min(1, counts.marked / eligibleCount);
-  }, [counts]);
+  const eligiblePendingInVisible = useMemo(
+    () => visibleWorkers.filter((w) => !w.status && !w.isWeeklyOff && !w.isLocked).length,
+    [visibleWorkers]
+  );
 
   const moreWorker = useMemo(
     () => workers.find((w) => w.id === moreWorkerId) || null,
     [workers, moreWorkerId]
   );
 
-  async function applyMark(worker, nextStatus) {
-    if (pendingWorkerIds[worker.id] || bulkSubmitting || undoSubmitting || worker.isLocked) return;
-    if (isFuture && (nextStatus === 'present' || nextStatus === 'half' || nextStatus === 'absent')) {
-      setActionError(t.today.futureNotice);
-      return;
-    }
+  const applyMark = useCallback(
+    async (worker, nextStatus) => {
+      if (pendingWorkerIds[worker.id] || bulkSubmitting || undoSubmitting || worker.isLocked) return;
+      if (isFuture && (nextStatus === 'present' || nextStatus === 'half' || nextStatus === 'absent')) {
+        setActionError(t.today.futureNotice);
+        return;
+      }
 
-    setActionError('');
-    const prevStatus = worker.status;
-    if (prevStatus === nextStatus) return;
+      setActionError('');
+      const prevStatus = worker.status;
+      if (prevStatus === nextStatus) return;
 
-    const prevWorkersSnapshot = workers;
-    setPendingWorkerIds((prev) => ({ ...prev, [worker.id]: true }));
+      const prevWorkersSnapshot = workers;
+      setPendingWorkerIds((prev) => ({ ...prev, [worker.id]: true }));
 
-    setWorkers((prev) =>
-      prev.map((w) => (w.id === worker.id ? { ...w, status: nextStatus } : w))
-    );
+      setWorkers((prev) =>
+        prev.map((w) => (w.id === worker.id ? { ...w, status: nextStatus } : w))
+      );
 
-    const statusLabel = nextStatus ? t.statuses[nextStatus] : '';
-    showUndo({
-      label: nextStatus
-        ? formatTemplate(t.today.undoMarked, { name: worker.name, status: statusLabel })
-        : formatTemplate(t.today.undoCleared, { name: worker.name }),
-      changes: [{ workerId: worker.id, previousStatus: prevStatus }],
-      date: selectedDate,
-    });
+      const statusLabel = nextStatus ? t.statuses[nextStatus] : '';
+      showUndo({
+        label: nextStatus
+          ? formatTemplate(t.today.undoMarked, { name: worker.name, status: statusLabel })
+          : formatTemplate(t.today.undoCleared, { name: worker.name }),
+        changes: [{ workerId: worker.id, previousStatus: prevStatus }],
+        date: selectedDate,
+      });
 
-    try {
-      if (nextStatus === null) {
-        await apiFetch(
-          `/api/attendance?workerId=${encodeURIComponent(worker.id)}&date=${encodeURIComponent(selectedDate)}`,
-          { method: 'DELETE', language, onSlowChange: setSlowRequest }
-        );
-      } else {
-        await apiFetch('/api/attendance', {
-          method: 'PUT',
-          language,
-          body: { workerId: worker.id, date: selectedDate, status: nextStatus },
-          onSlowChange: setSlowRequest,
+      try {
+        if (nextStatus === null) {
+          await apiFetch(
+            `/api/attendance?workerId=${encodeURIComponent(worker.id)}&date=${encodeURIComponent(selectedDate)}`,
+            { method: 'DELETE', language, onSlowChange: setSlowRequest }
+          );
+        } else {
+          await apiFetch('/api/attendance', {
+            method: 'PUT',
+            language,
+            body: { workerId: worker.id, date: selectedDate, status: nextStatus },
+            onSlowChange: setSlowRequest,
+          });
+        }
+      } catch (err) {
+        setWorkers(prevWorkersSnapshot);
+        clearUndo();
+        setActionError(err && err.message ? err.message : t.common.unexpectedError);
+      } finally {
+        setPendingWorkerIds((prev) => {
+          const copy = { ...prev };
+          delete copy[worker.id];
+          return copy;
         });
       }
-    } catch (err) {
-      setWorkers(prevWorkersSnapshot);
-      clearUndo();
-      setActionError(err && err.message ? err.message : t.common.unexpectedError);
-    } finally {
-      setPendingWorkerIds((prev) => {
-        const copy = { ...prev };
-        delete copy[worker.id];
-        return copy;
-      });
-    }
-  }
+    },
+    [
+      bulkSubmitting,
+      clearUndo,
+      isFuture,
+      language,
+      pendingWorkerIds,
+      selectedDate,
+      showUndo,
+      t.common.unexpectedError,
+      t.statuses,
+      t.today.futureNotice,
+      t.today.undoCleared,
+      t.today.undoMarked,
+      undoSubmitting,
+      workers,
+    ]
+  );
 
   async function handleMarkRemainingPresent() {
     if (bulkSubmitting || undoSubmitting || isFuture) return;
@@ -350,7 +819,7 @@ export function TodayScreen({ navigation }) {
         entryType === 'advance' ? t.workerDetail.advanceRow : t.workerDetail.extraRow;
       setMoneyWorker(null);
       showUndo({
-        label: `${targetName} • ${typeLabel} ${formatRupees(amount)}`,
+        label: `${targetName} • ${typeLabel} ₹${amount}`,
         infoOnly: true,
       });
     } catch (err) {
@@ -403,118 +872,340 @@ export function TodayScreen({ navigation }) {
     }
   }
 
-  function renderStatusButton(worker, statusKey, iconName, colorHex) {
-    const selected = worker.status === statusKey;
-    const disabledByFuture = isFuture;
-    const disabled =
-      worker.isLocked ||
-      disabledByFuture ||
-      Boolean(pendingWorkerIds[worker.id]) ||
-      bulkSubmitting ||
-      undoSubmitting;
+  const openWorkerDetail = useCallback(
+    (worker) => navigation.navigate('WorkerDetail', { workerId: worker.id }),
+    [navigation]
+  );
 
-    return (
-      <Pressable
-        key={statusKey}
-        onPress={() => applyMark(worker, statusKey)}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={`${worker.name} ${t.statuses[statusKey]}`}
-        accessibilityState={{ selected, disabled }}
-        style={({ pressed }) => [
-          styles.statusBtn,
-          {
-            backgroundColor: selected ? colorHex : COLORS.surface,
-            borderColor: selected ? colorHex : disabled ? COLORS.border : colorHex,
-            opacity: disabled && !selected ? 0.45 : pressed ? 0.85 : 1,
-          },
-        ]}
-      >
-        <MaterialIcons
-          name={iconName}
-          size={18}
-          color={selected ? COLORS.surface : disabled ? COLORS.mutedInk : colorHex}
+  const heroDate = useMemo(
+    () => getDateHeroParts(selectedDate, { language }),
+    [selectedDate, language]
+  );
+
+  const langChipLabel = language === 'hi' ? 'हिं ▾' : language === 'gu' ? 'ગુજ ▾' : 'EN ▾';
+  const eligibleTotal = counts.marked + counts.pending;
+  const heroNumSize =
+    heroDate.dayNum.length > 1
+      ? winWidth < 375
+        ? 78
+        : 92
+      : winWidth < 375
+        ? 92
+        : type.dateHero;
+  const monthFontSize =
+    language === 'en' ? (winWidth < 375 ? 24 : 28) : winWidth < 375 ? 22 : 26;
+  const weekdayLine =
+    selectedDate === serverToday
+      ? `${heroDate.weekdayFull}, ${t.today.todayWord}`
+      : `${heroDate.weekdayFull}, ${heroDate.yearStr}`;
+
+  const renderWorkerItem = useCallback(
+    ({ item, index }) => (
+      <WorkerTodayCard
+        worker={item}
+        index={index}
+        isFuture={isFuture}
+        isBusy={Boolean(pendingWorkerIds[item.id]) || bulkSubmitting || undoSubmitting}
+        onSelectStatus={applyMark}
+        onOpenDetail={openWorkerDetail}
+        onOpenMore={setMoreWorkerId}
+      />
+    ),
+    [applyMark, bulkSubmitting, isFuture, openWorkerDetail, pendingWorkerIds, undoSubmitting]
+  );
+
+  const listHeader = (
+    <View style={styles.listHeaderWrap}>
+      {workers.length > 0 ? (
+        <View style={styles.filterBlock}>
+          <FilterPills
+            value={filter}
+            onChange={setFilter}
+            items={[
+              {
+                key: 'all',
+                label: formatTemplate(t.today.filterAllCount, { count: categoryCounts.all }),
+              },
+              {
+                key: 'house',
+                label: formatTemplate(t.today.filterHouseCount, { count: categoryCounts.house }),
+              },
+              {
+                key: 'business',
+                label: formatTemplate(t.today.filterBusinessCount, { count: categoryCounts.business }),
+              },
+            ]}
+          />
+
+          {workers.length >= 6 ? (
+            <View style={styles.searchBox}>
+              <MaterialIcons name="search" size={20} color={COLORS.secondaryInk} />
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder={t.today.searchPlaceholder}
+                placeholderTextColor={COLORS.placeholderInk}
+                style={[
+                  styles.searchInput,
+                  {
+                    fontFamily: fonts.regular,
+                    fontSize: type.body,
+                    lineHeight: getLineHeight(type.body, language),
+                  },
+                ]}
+              />
+              {search.length > 0 ? (
+                <Pressable
+                  onPress={() => setSearch('')}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.common.clear}
+                  style={styles.clearBtn}
+                >
+                  <MaterialIcons name="close" size={18} color={COLORS.primary} />
+                  <Text
+                    style={{
+                      fontFamily: fonts.semiBold,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                      color: COLORS.primary,
+                    }}
+                  >
+                    {t.common.clear}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          {visibleWorkers.length > 0 ? (
+            <View style={styles.holidayStrip}>
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  setHolidayModalVisible(true);
+                }}
+                disabled={bulkSubmitting || visibleWorkers.every((w) => w.isLocked)}
+                accessibilityRole="button"
+                accessibilityLabel={t.today.giveHoliday}
+                style={({ pressed }) => [
+                  styles.holidayPill,
+                  {
+                    opacity:
+                      bulkSubmitting || visibleWorkers.every((w) => w.isLocked)
+                        ? 0.45
+                        : pressed
+                          ? 0.8
+                          : 1,
+                  },
+                ]}
+              >
+                <MaterialIcons name="event" size={18} color={COLORS.primary} />
+                <Text
+                  style={{
+                    fontFamily: fonts.semiBold,
+                    fontSize: type.label,
+                    lineHeight: getLineHeight(type.label, language),
+                    color: COLORS.primary,
+                  }}
+                >
+                  {t.today.giveHoliday}
+                </Text>
+              </Pressable>
+
+              {selectedDate !== serverToday ? (
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    changeDate(serverToday);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.today.jumpToToday}
+                  style={({ pressed }) => [
+                    styles.jumpTodayPill,
+                    { opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  <MaterialIcons name="today" size={17} color={COLORS.primary} />
+                  <Text
+                    style={{
+                      fontFamily: fonts.semiBold,
+                      fontSize: type.small,
+                      lineHeight: getLineHeight(type.small, language),
+                      color: COLORS.primary,
+                    }}
+                  >
+                    {t.today.jumpToToday}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {slowRequest && !loading ? (
+        <View style={styles.bannerGap}>
+          <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
+        </View>
+      ) : null}
+
+      {isFuture ? (
+        <View style={styles.bannerGap}>
+          <InlineBanner tone="info" message={t.today.futureNotice} iconName="event" />
+        </View>
+      ) : null}
+
+      {actionError ? (
+        <View style={styles.bannerGap}>
+          <InlineBanner tone="error" message={actionError} />
+        </View>
+      ) : null}
+
+      {loading ? (
+        <LoadingState slow={slowRequest} />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => fetchDay(selectedDate)} />
+      ) : workers.length === 0 ? (
+        <EmptyState
+          icon="fact-check"
+          title={t.today.emptyTitle}
+          body={t.today.emptyBody}
+          actionLabel={t.workers.addWorker}
+          onAction={() => navigation.navigate('WorkerForm')}
         />
-        <Text
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.75}
-          style={[
-            styles.statusBtnText,
-            {
-              color: selected ? COLORS.surface : disabled ? COLORS.mutedInk : colorHex,
-              fontFamily: selected ? fonts.bold : fonts.semiBold,
-              fontSize: type.label,
-            },
-          ]}
-        >
-          {t.statuses[statusKey]}
-        </Text>
-      </Pressable>
-    );
-  }
+      ) : visibleWorkers.length === 0 ? (
+        <EmptyState
+          icon="filter-list"
+          title={t.today.emptyFilteredTitle}
+          body={t.today.emptyFilteredBody}
+          actionLabel={t.common.all}
+          onAction={() => {
+            setFilter('all');
+            setSearch('');
+          }}
+        />
+      ) : null}
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={[styles.scrollContent, undoState && styles.scrollWithUndo]}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => fetchDay(selectedDate, { isRefresh: true })}
-            colors={[COLORS.primary]}
-          />
-        }
-      >
-        {/* Top App Title + Language & Quick Add */}
-        <View style={styles.topHeader}>
-          <View style={styles.brandBlock}>
-            <Text style={[styles.appName, { fontFamily: fonts.bold, fontSize: Math.max(24, type.heading) }]}>
+      {/* Ink-Blue Hero Header */}
+      <View style={styles.blueHeader}>
+        <View style={styles.orbRing} pointerEvents="none" />
+
+        <View style={styles.topRow}>
+          <View style={styles.brandRow}>
+            <TallyLogoMark width={28} height={24} />
+            <Text
+              style={[
+                styles.brandName,
+                {
+                  fontSize: Math.max(22, type.title + 1),
+                  lineHeight: getLineHeight(Math.max(22, type.title + 1), language),
+                  fontFamily: fonts.extraBold,
+                },
+              ]}
+            >
               {t.appName}
-            </Text>
-            <Text style={[styles.appTagline, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-              {t.appTagline}
             </Text>
           </View>
 
-          <View style={styles.topActionsRow}>
-            <Pressable
-              onPress={() => setLangModalVisible(true)}
-              accessibilityRole="button"
-              accessibilityLabel={t.today.chooseLanguageTitle}
-              style={({ pressed }) => [styles.langBtn, { opacity: pressed ? 0.78 : 1 }]}
-            >
-              <MaterialIcons name="translate" size={17} color={COLORS.primary} />
-              <Text style={[styles.langBtnText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
-                {language === 'hi' ? 'हिं' : language === 'gu' ? 'ગુજ' : 'EN'}
-              </Text>
-            </Pressable>
-
-            <Pressable
+          <View style={styles.topActions}>
+            <HeaderButton
+              leftIcon={<PlusIcon color={COLORS.textOnBlue} size={16} />}
+              label={t.today.addShort}
+              accessibilityLabel={t.workers.addWorker}
               onPress={() => navigation.navigate('WorkerForm')}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.topAddBtn, { opacity: pressed ? 0.8 : 1 }]}
-            >
-              <MaterialIcons name="person-add" size={18} color={COLORS.primary} />
-              <Text style={[styles.topAddText, { fontFamily: fonts.bold, fontSize: type.label }]}>
-                {t.today.addShort}
-              </Text>
-            </Pressable>
+            />
+            <HeaderButton
+              label={langChipLabel}
+              accessibilityLabel={t.today.chooseLanguageTitle}
+              onPress={() => setLangModalVisible(true)}
+            />
           </View>
         </View>
 
-        {/* Date Switcher */}
-        <View style={styles.dateHeader}>
+        <View style={styles.heroDateRow}>
           <Pressable
-            onPress={() => changeDate(addDaysYMD(selectedDate, -1))}
+            onPress={() => setShowDatePicker(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`${heroDate.dayNum} ${heroDate.monthFull}, ${weekdayLine}. ${t.workerForm.pickDate}`}
+            style={({ pressed }) => [
+              styles.heroDateLeft,
+              { opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                TABULAR_NUMS,
+                {
+                  fontSize: heroNumSize,
+                  lineHeight: heroNumSize,
+                  fontFamily: fonts.extraBold,
+                  color: COLORS.marigold,
+                  letterSpacing: heroDate.dayNum.length > 1 ? -3 : -4,
+                },
+              ]}
+            >
+              {heroDate.dayNum}
+            </Text>
+
+            <View style={styles.heroDateTextCol}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={{
+                  fontSize: monthFontSize,
+                  lineHeight: getLineHeight(monthFontSize, language),
+                  fontFamily: fonts.extraBold,
+                  color: COLORS.textOnBlue,
+                }}
+              >
+                {heroDate.monthFull}
+              </Text>
+              <Text
+                numberOfLines={2}
+                style={{
+                  fontSize: type.body,
+                  lineHeight: getLineHeight(type.body, language),
+                  fontFamily: fonts.regular,
+                  color: COLORS.textOnBlueMuted,
+                }}
+              >
+                {weekdayLine}
+              </Text>
+            </View>
+          </Pressable>
+
+          <TodayProgressRing
+            marked={counts.marked}
+            total={eligibleTotal}
+            labelWord={t.today.markedWord}
+          />
+        </View>
+
+        {/* Date Switcher Arrows Row */}
+        <View style={styles.dateArrowsRow}>
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              changeDate(addDaysYMD(selectedDate, -1));
+            }}
             accessibilityRole="button"
             accessibilityLabel={t.common.prev}
-            style={({ pressed }) => [styles.arrowBtn, { opacity: pressed ? 0.65 : 1 }]}
+            style={({ pressed }) => [styles.dateNavChip, { opacity: pressed ? 0.78 : 1 }]}
           >
-            <MaterialIcons name="chevron-left" size={20} color={COLORS.primary} />
-            <Text style={[styles.arrowLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+            <BackArrowIcon color={COLORS.textOnBlue} size={16} />
+            <Text
+              style={{
+                fontSize: type.small,
+                lineHeight: getLineHeight(type.small, language),
+                fontFamily: fonts.semiBold,
+                color: COLORS.textOnBlue,
+              }}
+            >
               {t.common.prev}
             </Text>
           </Pressable>
@@ -522,414 +1213,131 @@ export function TodayScreen({ navigation }) {
           <Pressable
             onPress={() => setShowDatePicker(true)}
             accessibilityRole="button"
-            style={({ pressed }) => [styles.dateCenter, { opacity: pressed ? 0.75 : 1 }]}
+            accessibilityLabel={t.workerForm.pickDate}
+            style={({ pressed }) => [styles.dateCenterBtn, { opacity: pressed ? 0.8 : 1 }]}
           >
-            <MaterialIcons name="calendar-today" size={16} color={COLORS.primary} />
+            <MaterialIcons name="calendar-today" size={16} color={COLORS.marigold} />
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.82}
-              style={[styles.dateMain, { fontFamily: fonts.bold, fontSize: type.body }]}
+              minimumFontScale={0.78}
+              style={{
+                fontSize: type.small,
+                lineHeight: getLineHeight(type.small, language),
+                fontFamily: fonts.medium,
+                color: COLORS.textOnBlueMuted,
+              }}
             >
-              {formatDateWithDay(selectedDate, { language })}
+              {formatTemplate(t.today.countsSummary, {
+                marked: counts.marked,
+                pending: counts.pending,
+              })}
             </Text>
           </Pressable>
 
           <Pressable
-            onPress={() => changeDate(addDaysYMD(selectedDate, 1))}
+            onPress={() => {
+              triggerLightHaptic();
+              changeDate(addDaysYMD(selectedDate, 1));
+            }}
             accessibilityRole="button"
             accessibilityLabel={t.common.next}
-            style={({ pressed }) => [styles.arrowBtn, { opacity: pressed ? 0.65 : 1 }]}
+            style={({ pressed }) => [styles.dateNavChip, { opacity: pressed ? 0.78 : 1 }]}
           >
-            <Text style={[styles.arrowLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+            <Text
+              style={{
+                fontSize: type.small,
+                lineHeight: getLineHeight(type.small, language),
+                fontFamily: fonts.semiBold,
+                color: COLORS.textOnBlue,
+              }}
+            >
               {t.common.next}
             </Text>
-            <MaterialIcons name="chevron-right" size={20} color={COLORS.primary} />
-          </Pressable>
-        </View>
-
-        {selectedDate !== serverToday ? (
-          <Pressable
-            onPress={() => changeDate(serverToday)}
-            style={({ pressed }) => [styles.jumpTodayBtn, { opacity: pressed ? 0.75 : 1 }]}
-          >
-            <MaterialIcons name="today" size={17} color={COLORS.primary} />
-            <Text style={[styles.jumpTodayText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-              {t.today.jumpToToday}
-            </Text>
-          </Pressable>
-        ) : null}
-
-        <CrossPlatformDatePicker
-          visible={showDatePicker}
-          valueYMD={selectedDate}
-          onClose={() => setShowDatePicker(false)}
-          onSelectYMD={(pickedYmd) => changeDate(pickedYmd)}
-        />
-
-        {/* Counts Strip */}
-        {workers.length > 0 ? (
-          <View style={styles.countsWrap}>
-            <View style={styles.countChipsRow}>
-              <View style={[styles.countChip, { backgroundColor: COLORS.presentTint }]}>
-                <MaterialIcons name="check-circle" size={15} color={COLORS.present} />
-                <Text style={[styles.countChipText, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.bold, fontSize: type.caption }]}>
-                  {formatTemplate(t.today.markedChip, { count: counts.marked })}
-                </Text>
-              </View>
-
-              <View
-                style={[
-                  styles.countChip,
-                  {
-                    backgroundColor: counts.pending > 0 ? COLORS.halfTint : COLORS.rowAlt,
-                  },
-                ]}
-              >
-                <MaterialIcons
-                  name="schedule"
-                  size={15}
-                  color={counts.pending > 0 ? COLORS.half : COLORS.secondaryInk}
-                />
-                <Text
-                  style={[
-                    styles.countChipText,
-                    TABULAR_NUMS,
-                    {
-                      color: counts.pending > 0 ? COLORS.half : COLORS.secondaryInk,
-                      fontFamily: fonts.bold,
-                      fontSize: type.caption,
-                    },
-                  ]}
-                >
-                  {formatTemplate(t.today.pendingChip, { count: counts.pending })}
-                </Text>
-              </View>
-
-              {counts.weeklyOffUnmarked > 0 ? (
-                <View style={[styles.countChip, { backgroundColor: COLORS.rowAlt }]}>
-                  <MaterialIcons name="weekend" size={15} color={COLORS.secondaryInk} />
-                  <Text style={[styles.countChipText, TABULAR_NUMS, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                    {formatTemplate(t.today.weeklyOffChip, { count: counts.weeklyOffUnmarked })}
-                  </Text>
-                </View>
-              ) : null}
+            <View style={styles.flipChevron}>
+              <BackArrowIcon color={COLORS.textOnBlue} size={16} />
             </View>
+          </Pressable>
+        </View>
+      </View>
 
-            {counts.marked + counts.pending > 0 ? (
-              <View style={styles.progressTrack}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${Math.round(progressRatio * 100)}%` },
-                  ]}
-                />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
+      <CrossPlatformDatePicker
+        visible={showDatePicker}
+        valueYMD={selectedDate}
+        onClose={() => setShowDatePicker(false)}
+        onSelectYMD={(pickedYmd) => changeDate(pickedYmd)}
+      />
 
-        {/* Category Filter Tabs */}
-        <SegmentedTabs
-          value={filter}
-          onChange={setFilter}
-          style={styles.filterTrack}
-          items={[
-            { key: 'all', label: t.common.all },
-            { key: 'house', label: t.common.house, icon: 'home' },
-            { key: 'business', label: t.common.business, icon: 'store' },
+      {/* Overlapping Rounded #EEF2FA Content Sheet */}
+      <Animated.View
+        style={[
+          styles.sheetBody,
+          {
+            opacity: sheetRiseAnim,
+            transform: [
+              {
+                translateY: sheetRiseAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [20, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <FlatList
+          data={!loading && !loadError && workers.length > 0 ? visibleWorkers : []}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderWorkerItem}
+          ListHeaderComponent={listHeader}
+          ItemSeparatorComponent={() => <View style={styles.cardGap} />}
+          contentContainerStyle={[
+            styles.listContent,
+            undoState && styles.listContentWithUndo,
           ]}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchDay(selectedDate, { isRefresh: true })}
+              colors={[COLORS.primary]}
+            />
+          }
         />
 
-        {workers.length >= 6 ? (
-          <View style={styles.searchPill}>
-            <MaterialIcons name="search" size={20} color={COLORS.secondaryInk} />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder={t.today.searchPlaceholder}
-              placeholderTextColor={COLORS.mutedInk}
-              style={[styles.searchInput, { fontFamily: fonts.regular, fontSize: type.body }]}
-            />
-            {search.length > 0 ? (
-              <Pressable
-                onPress={() => setSearch('')}
-                accessibilityRole="button"
-                accessibilityLabel={t.common.clear}
-                style={styles.clearBtn}
-              >
-                <MaterialIcons name="close" size={17} color={COLORS.primary} />
-                <Text style={[styles.clearBtnText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                  {t.common.clear}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-
-        {slowRequest && !loading ? (
-          <View style={styles.bannerGap}>
-            <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
-          </View>
-        ) : null}
-
-        {isFuture ? (
-          <View style={styles.bannerGap}>
-            <InlineBanner tone="info" message={t.today.futureNotice} iconName="event" />
-          </View>
-        ) : null}
-
-        {actionError ? (
-          <View style={styles.bannerGap}>
-            <InlineBanner tone="error" message={actionError} />
-          </View>
-        ) : null}
-
-        {/* Bulk Actions */}
-        {visibleWorkers.length > 0 ? (
-          <View style={styles.bulkRow}>
-            <Pressable
-              onPress={handleMarkRemainingPresent}
-              disabled={bulkSubmitting || isFuture || counts.pending === 0}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.bulkBtn,
-                {
-                  backgroundColor: COLORS.presentTint,
-                  borderColor: COLORS.present,
-                  opacity:
-                    bulkSubmitting || isFuture || counts.pending === 0
-                      ? 0.45
-                      : pressed
-                        ? 0.8
-                        : 1,
-                },
-              ]}
-            >
-              <MaterialIcons name="done-all" size={18} color={COLORS.present} />
-              <Text style={[styles.bulkBtnText, { color: COLORS.present, fontFamily: fonts.bold, fontSize: type.label }]}>
-                {t.today.markRemainingPresent}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setHolidayModalVisible(true)}
-              disabled={bulkSubmitting || visibleWorkers.every((w) => w.isLocked)}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.bulkBtn,
-                {
-                  backgroundColor: COLORS.surface,
-                  borderColor: COLORS.borderStrong,
-                  opacity:
-                    bulkSubmitting || visibleWorkers.every((w) => w.isLocked)
-                      ? 0.45
-                      : pressed
-                        ? 0.8
-                        : 1,
-                },
-              ]}
-            >
-              <MaterialIcons name="event" size={18} color={COLORS.holiday} />
-              <Text style={[styles.bulkBtnText, { color: COLORS.ink, fontFamily: fonts.semiBold, fontSize: type.label }]}>
-                {t.today.giveHoliday}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {/* Worker Register Rows */}
-        {loading ? (
-          <LoadingState slow={slowRequest} />
-        ) : loadError ? (
-          <ErrorState message={loadError} onRetry={() => fetchDay(selectedDate)} />
-        ) : workers.length === 0 ? (
-          <EmptyState
-            icon="fact-check"
-            title={t.today.emptyTitle}
-            body={t.today.emptyBody}
-            actionLabel={t.workers.addWorker}
-            onAction={() => navigation.navigate('WorkerForm')}
-          />
-        ) : visibleWorkers.length === 0 ? (
-          <EmptyState
-            icon="filter-list"
-            title={t.today.emptyFilteredTitle}
-            body={t.today.emptyFilteredBody}
-            actionLabel={t.common.all}
-            onAction={() => {
-              setFilter('all');
-              setSearch('');
-            }}
-          />
-        ) : (
-          <View style={styles.registerBox}>
-            {visibleWorkers.map((worker, index) => {
-              const isOtherStatus =
-                worker.status === 'paid_leave' || worker.status === 'holiday';
-              const isPendingUnmarked =
-                !worker.status && !worker.isWeeklyOff && !worker.isLocked;
-              const accentColor = worker.status ? STAMP_ACCENT[worker.status] : COLORS.border;
-
-              return (
-                <View
-                  key={worker.id}
-                  style={[
-                    styles.workerRow,
-                    index > 0 && styles.workerRowDivider,
-                    worker.isWeeklyOff && !worker.status && styles.weeklyOffRow,
-                  ]}
-                >
-                  <View style={[styles.leftStripe, { backgroundColor: accentColor }]} />
-
-                  <View style={styles.workerCardBody}>
-                    <View style={styles.workerHeader}>
-                      <Pressable
-                        onPress={() => navigation.navigate('WorkerDetail', { workerId: worker.id })}
-                        accessibilityRole="button"
-                        style={({ pressed }) => [styles.workerMetaRow, { opacity: pressed ? 0.72 : 1 }]}
-                      >
-                        <AvatarBadge
-                          name={worker.name}
-                          category={worker.category}
-                          status={worker.status}
-                          size={44}
-                        />
-
-                        <View style={styles.workerTextBlock}>
-                          <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: type.body + 1 }]}>
-                            {worker.name}
-                          </Text>
-                          <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption }]}>
-                            {worker.role} •{' '}
-                            {worker.category === 'house' ? t.common.house : t.common.business}
-                          </Text>
-                          <Text style={[styles.openHint, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                            {t.today.openAccountHint}
-                          </Text>
-
-                          {worker.isWeeklyOff || worker.isLocked || isOtherStatus || isPendingUnmarked ? (
-                            <View style={styles.tagRow}>
-                              {isPendingUnmarked ? (
-                                <View style={[styles.tag, { backgroundColor: COLORS.rowAlt }]}>
-                                  <MaterialIcons name="schedule" size={14} color={COLORS.secondaryInk} />
-                                  <Text style={[styles.tagText, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                                    {t.today.pendingTag}
-                                  </Text>
-                                </View>
-                              ) : null}
-
-                              {worker.isWeeklyOff ? (
-                                <View style={[styles.tag, { backgroundColor: COLORS.rowAlt }]}>
-                                  <MaterialIcons name="weekend" size={14} color={COLORS.secondaryInk} />
-                                  <Text style={[styles.tagText, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                                    {t.today.weeklyOffTag}
-                                  </Text>
-                                </View>
-                              ) : null}
-
-                              {worker.isLocked ? (
-                                <View style={[styles.tag, { backgroundColor: COLORS.primaryTint }]}>
-                                  <MaterialIcons name="lock" size={14} color={COLORS.primary} />
-                                  <Text style={[styles.tagText, { color: COLORS.primary, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
-                                    {t.today.paidLockedTag}
-                                  </Text>
-                                </View>
-                              ) : null}
-
-                              {isOtherStatus ? (
-                                <View
-                                  style={[
-                                    styles.tag,
-                                    {
-                                      backgroundColor:
-                                        worker.status === 'paid_leave'
-                                          ? COLORS.paidLeaveTint
-                                          : COLORS.holidayTint,
-                                    },
-                                  ]}
-                                >
-                                  <MaterialIcons
-                                    name="event-available"
-                                    size={14}
-                                    color={
-                                      worker.status === 'paid_leave'
-                                        ? COLORS.paidLeave
-                                        : COLORS.holiday
-                                    }
-                                  />
-                                  <Text
-                                    style={[
-                                      styles.tagText,
-                                      {
-                                        color:
-                                          worker.status === 'paid_leave'
-                                            ? COLORS.paidLeave
-                                            : COLORS.holiday,
-                                        fontFamily: fonts.bold,
-                                        fontSize: type.caption,
-                                      },
-                                    ]}
-                                  >
-                                    {t.statuses[worker.status]}
-                                  </Text>
-                                </View>
-                              ) : null}
-                            </View>
-                          ) : null}
-                        </View>
-                      </Pressable>
-
-                      <Pressable
-                        onPress={() => setMoreWorkerId(worker.id)}
-                        disabled={worker.isLocked || bulkSubmitting}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${t.today.more} ${worker.name}`}
-                        style={({ pressed }) => [
-                          styles.moreBtn,
-                          { opacity: worker.isLocked ? 0.4 : pressed ? 0.7 : 1 },
-                        ]}
-                      >
-                        <MaterialIcons name="more-horiz" size={18} color={COLORS.primary} />
-                        <Text style={[styles.moreBtnText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
-                          {t.today.more}
-                        </Text>
-                      </Pressable>
-                    </View>
-
-                    <View style={styles.statusRow}>
-                      {renderStatusButton(worker, 'present', 'check', COLORS.present)}
-                      {renderStatusButton(worker, 'half', 'timelapse', COLORS.half)}
-                      {renderStatusButton(worker, 'absent', 'close', COLORS.absent)}
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        )}
-      </ScrollView>
-
-      {undoState ? (
-        <View style={[styles.undoBar, SHADOW.floating]}>
-          <Text style={[styles.undoText, { fontFamily: fonts.medium, fontSize: type.label }]} numberOfLines={2}>
-            {undoState.label}
-          </Text>
-          {!undoState.infoOnly ? (
-            <Pressable
-              onPress={handleUndo}
+        {undoState ? (
+          <View style={styles.undoFloatingWrap}>
+            <UndoBar
+              message={undoState.label}
+              undoLabel={t.today.undo}
+              onUndo={undoState.infoOnly ? null : handleUndo}
               disabled={undoSubmitting}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.undoBtn, { opacity: undoSubmitting ? 0.5 : pressed ? 0.8 : 1 }]}
-            >
-              <MaterialIcons name="undo" size={18} color={COLORS.surface} />
-              <Text style={[styles.undoBtnText, { fontFamily: fonts.bold, fontSize: type.label }]}>
-                {t.today.undo}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
+            />
+          </View>
+        ) : null}
+
+        {!loading && !loadError && visibleWorkers.length > 0 ? (
+          <View style={styles.footerBar}>
+            <PrimaryButton
+              label={
+                eligiblePendingInVisible > 0
+                  ? formatTemplate(t.today.markRemainingPresent, {
+                      count: eligiblePendingInVisible,
+                    })
+                  : t.today.allMarkedLabel
+              }
+              onPress={handleMarkRemainingPresent}
+              loading={bulkSubmitting}
+              disabled={eligiblePendingInVisible === 0 || isFuture || undoSubmitting}
+              icon={eligiblePendingInVisible > 0 ? 'check' : null}
+            />
+          </View>
+        ) : null}
+      </Animated.View>
 
       <MoreMarkModal
         visible={Boolean(moreWorker)}
@@ -994,355 +1402,301 @@ export function TodayScreen({ navigation }) {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.primary,
   },
-  flex: {
-    flex: 1,
+  blueHeader: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 14,
+    position: 'relative',
+    overflow: 'hidden',
   },
-  scrollContent: {
-    paddingHorizontal: SPACING.md,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.xl,
+  orbRing: {
+    position: 'absolute',
+    right: -66,
+    top: -70,
+    width: 230,
+    height: 230,
+    borderRadius: 115,
+    borderWidth: 1,
+    borderColor: COLORS.headerRing,
   },
-  scrollWithUndo: {
-    paddingBottom: 96,
-  },
-  topHeader: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
-    marginBottom: SPACING.sm,
+    minHeight: TOUCH.minTarget,
+    gap: 8,
   },
-  brandBlock: {
-    flex: 1,
-  },
-  appName: {
-    fontSize: 24,
-    lineHeight: 30,
-    color: COLORS.ink,
-  },
-  appTagline: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    marginTop: 2,
-  },
-  topActionsRow: {
+  brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 8,
   },
-  langBtn: {
+  brandName: {
+    color: COLORS.textOnBlue,
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  heroDateRow: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  heroDateLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: TOUCH.minTarget,
+  },
+  heroDateTextCol: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  ringWrap: {
+    width: RING_SIZE,
+    height: RING_SIZE,
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringCenter: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  dateArrowsRow: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  dateNavChip: {
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.headerBtnBorder,
+    backgroundColor: COLORS.headerBtnBg,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  langBtnText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
+  flipChevron: {
+    transform: [{ rotate: '180deg' }],
   },
-  topAddBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 6,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.primaryTint,
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-  },
-  topAddText: {
-    fontSize: TYPE.label,
-    color: COLORS.primary,
-  },
-  dateHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    padding: SPACING.xs,
-    gap: SPACING.xs,
-  },
-  arrowBtn: {
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm,
-    borderRadius: RADII.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  arrowLabel: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
-  },
-  dateCenter: {
+  dateCenterBtn: {
     flex: 1,
     minHeight: TOUCH.minTarget,
+    paddingHorizontal: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.xs,
-  },
-  dateMain: {
-    fontSize: TYPE.body,
-    color: COLORS.ink,
-    textAlign: 'center',
-  },
-  jumpTodayBtn: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.md,
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.primaryTint,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.md,
-  },
-  jumpTodayText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
-  },
-  countsWrap: {
-    marginTop: SPACING.sm,
-    marginBottom: SPACING.sm,
-  },
-  countChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
-    marginBottom: SPACING.sm,
-  },
-  countChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 6,
-    paddingHorizontal: SPACING.sm + 2,
-    paddingVertical: SPACING.xs + 2,
-    borderRadius: RADII.md,
   },
-  countChipText: {
-    fontSize: TYPE.caption,
-  },
-  progressTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.track,
+  sheetBody: {
+    flex: 1,
+    backgroundColor: COLORS.page,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
     overflow: 'hidden',
   },
-  progressFill: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.present,
+  listContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 16,
   },
-  filterTrack: {
-    marginBottom: SPACING.sm,
+  listContentWithUndo: {
+    paddingBottom: 80,
   },
-  searchPill: {
+  listHeaderWrap: {
+    marginBottom: 10,
+  },
+  filterBlock: {
+    gap: 10,
+  },
+  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
-    backgroundColor: COLORS.surface,
+    gap: 8,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 4,
-    marginBottom: SPACING.sm,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 14,
   },
   searchInput: {
     flex: 1,
-    fontSize: TYPE.body,
+    minWidth: 0,
+    paddingVertical: 8,
     color: COLORS.ink,
-    paddingVertical: SPACING.sm,
   },
   clearBtn: {
+    minHeight: TOUCH.minTarget,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: 8,
   },
-  clearBtnText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
+  holidayStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  holidayPill: {
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.outlineBorder,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  jumpTodayPill: {
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.paidLeaveTint,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   bannerGap: {
-    marginBottom: SPACING.sm,
+    marginTop: 10,
   },
-  bulkRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
-    marginBottom: SPACING.sm,
+  cardGap: {
+    height: 10,
   },
-  bulkBtn: {
-    flexGrow: 1,
-    flexBasis: 145,
-    minHeight: TOUCH.minTarget,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: SPACING.sm + 4,
-    paddingVertical: SPACING.xs,
-  },
-  bulkBtnText: {
-    fontSize: TYPE.label,
-    textAlign: 'center',
-  },
-  registerBox: {
+  workerCard: {
+    borderRadius: RADII.card,
     backgroundColor: COLORS.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  weeklyOffCard: {
+    backgroundColor: '#FAFBFD',
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.md,
-    overflow: 'hidden',
   },
-  workerRow: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.surface,
-  },
-  workerRowDivider: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-  },
-  weeklyOffRow: {
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  leftStripe: {
-    width: 4,
-  },
-  workerCardBody: {
-    flex: 1,
-    padding: SPACING.md,
-  },
-  workerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-    marginBottom: SPACING.sm,
-  },
-  workerMetaRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-  },
-  workerTextBlock: {
-    flex: 1,
-  },
-  workerName: {
-    fontSize: TYPE.body + 1,
-    color: COLORS.ink,
-  },
-  workerRole: {
-    fontSize: TYPE.caption,
-    color: COLORS.secondaryInk,
-    marginTop: 2,
-  },
-  openHint: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
-    marginTop: 2,
-  },
-  tagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.xs + 2,
-    marginTop: SPACING.xs + 2,
-  },
-  tag: {
+  cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    borderRadius: RADII.sm,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 3,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  tagText: {
-    fontSize: TYPE.caption,
+  cardMetaPress: {
+    flex: 1,
+    minHeight: TOUCH.minTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  squareAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitleCol: {
+    flex: 1,
+    justifyContent: 'center',
   },
   moreBtn: {
+    minWidth: TOUCH.minTarget,
+    minHeight: TOUCH.minTarget,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.inputBg,
+    borderWidth: 1,
+    borderColor: COLORS.inputBorder,
+    paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 2,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.rowAlt,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  moreBtnText: {
-    fontSize: TYPE.caption,
-    color: COLORS.primary,
-  },
-  statusRow: {
+  tagRow: {
+    marginTop: 8,
     flexDirection: 'row',
-    gap: SPACING.sm,
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  statusBtn: {
-    flex: 1,
-    minHeight: TOUCH.minTarget,
-    borderRadius: RADII.md,
-    borderWidth: 1.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: SPACING.xs + 2,
+  tagChip: {
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
   },
-  statusBtnText: {
-    fontSize: TYPE.label,
+  attendanceWrap: {
+    marginTop: 10,
   },
-  undoBar: {
-    position: 'absolute',
-    left: SPACING.md,
-    right: SPACING.md,
-    bottom: SPACING.sm,
-    backgroundColor: COLORS.ink,
-    borderRadius: RADII.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+  stampedRow: {
+    minHeight: 62,
+    borderRadius: RADII.card,
+    paddingLeft: 12,
+    paddingRight: 6,
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
+    gap: 8,
   },
-  undoText: {
+  stampedMainPress: {
     flex: 1,
-    fontSize: TYPE.label,
-    color: COLORS.surface,
-  },
-  undoBtn: {
+    minHeight: TOUCH.minTarget,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    minHeight: TOUCH.minTarget,
-    paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.primary,
+    gap: 12,
   },
-  undoBtnText: {
-    fontSize: TYPE.label,
-    color: COLORS.surface,
+  stampSquare: {
+    width: 40,
+    height: 40,
+    borderWidth: 3,
+    borderRadius: RADII.badge,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stampedTextCol: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  changeBtn: {
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+  },
+  lockIconBox: {
+    width: TOUCH.minTarget,
+    height: TOUCH.minTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  undoFloatingWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 76,
+    zIndex: 10,
+  },
+  footerBar: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 6,
+    backgroundColor: COLORS.page,
   },
 });
