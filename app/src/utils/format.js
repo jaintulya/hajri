@@ -1,5 +1,4 @@
 import { getStrings } from '../strings';
-import { getCycleForDate } from '../local/salary';
 
 const MONTHS_BY_LANG = {
   en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
@@ -9,24 +8,34 @@ const MONTHS_BY_LANG = {
 
 const MS_PER_DAY = 86400000;
 
+function daysInMonthUTC(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function formatYMDUTC(year, month, day) {
+  return (
+    String(year).padStart(4, '0') +
+    '-' +
+    String(month).padStart(2, '0') +
+    '-' +
+    String(day).padStart(2, '0')
+  );
+}
+
 export function isValidYMD(ymd) {
   if (typeof ymd !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
     return false;
   }
   const [y, m, d] = ymd.split('-').map(Number);
   if (m < 1 || m > 12 || d < 1) return false;
-  const maxDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return d <= maxDay;
+  return d <= daysInMonthUTC(y, m);
 }
 
 export function addDaysYMD(ymd, deltaDays) {
   if (!isValidYMD(ymd)) return ymd;
   const [y, m, d] = ymd.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d) + deltaDays * MS_PER_DAY);
-  const yy = String(dt.getUTCFullYear()).padStart(4, '0');
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getUTCDate()).padStart(2, '0');
-  return `${yy}-${mm}-${dd}`;
+  return formatYMDUTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
 }
 
 export function ymdToPickerDate(ymd) {
@@ -63,13 +72,7 @@ export function getTodayKolkataLocal() {
     // Fallback using fixed +05:30 offset if Intl timezone data is unavailable.
   }
   const ist = new Date(Date.now() + 330 * 60 * 1000);
-  return (
-    String(ist.getUTCFullYear()).padStart(4, '0') +
-    '-' +
-    String(ist.getUTCMonth() + 1).padStart(2, '0') +
-    '-' +
-    String(ist.getUTCDate()).padStart(2, '0')
-  );
+  return formatYMDUTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, ist.getUTCDate());
 }
 
 /**
@@ -139,26 +142,48 @@ export function formatDateWithDay(ymd, { language = 'en' } = {}) {
 }
 
 /**
- * Returns { label, cycleDays, cycleStart, cycleEnd } from cycleStartDay and a reference date.
+ * Computes pure display date range { label, cycleDays, cycleStart, cycleEnd } for Add/Edit preview.
  */
 export function previewCycleDetails(cycleStartDay, refYmd, language = 'en') {
   const dayInt = Number(cycleStartDay);
   if (!Number.isInteger(dayInt) || dayInt < 1 || dayInt > 31) return null;
   const base = isValidYMD(refYmd) ? refYmd : getTodayKolkataLocal();
-  const cycle = getCycleForDate(base, dayInt);
+  const [y, m] = base.split('-').map(Number);
+
+  const clampedStartForAnchor = (ay, am) =>
+    formatYMDUTC(ay, am, Math.min(dayInt, daysInMonthUTC(ay, am)));
+
+  const thisStart = clampedStartForAnchor(y, m);
+  let anchorYear = y;
+  let anchorMonth = m;
+  if (base < thisStart) {
+    anchorYear = m === 1 ? y - 1 : y;
+    anchorMonth = m === 1 ? 12 : m - 1;
+  }
+
+  const cycleStart = clampedStartForAnchor(anchorYear, anchorMonth);
+  const nextYear = anchorMonth === 12 ? anchorYear + 1 : anchorYear;
+  const nextMonth = anchorMonth === 12 ? 1 : anchorMonth + 1;
+  const nextCycleStart = clampedStartForAnchor(nextYear, nextMonth);
+  const cycleEnd = addDaysYMD(nextCycleStart, -1);
+
+  const startMs = Date.UTC(
+    Number(cycleStart.slice(0, 4)),
+    Number(cycleStart.slice(5, 7)) - 1,
+    Number(cycleStart.slice(8, 10))
+  );
+  const endMs = Date.UTC(
+    Number(cycleEnd.slice(0, 4)),
+    Number(cycleEnd.slice(5, 7)) - 1,
+    Number(cycleEnd.slice(8, 10))
+  );
+  const cycleDays = Math.round((endMs - startMs) / MS_PER_DAY) + 1;
+
   const toWord = getStrings(language).common.toWord;
-  const label = `${formatDateShort(cycle.cycleStart, { language })} ${toWord} ${formatDateShort(cycle.cycleEnd, { language })}`;
-  return {
-    label,
-    cycleDays: cycle.cycleDays,
-    cycleStart: cycle.cycleStart,
-    cycleEnd: cycle.cycleEnd,
-  };
+  const label = `${formatDateShort(cycleStart, { language })} ${toWord} ${formatDateShort(cycleEnd, { language })}`;
+  return { label, cycleDays, cycleStart, cycleEnd };
 }
 
-/**
- * Formats a cycle label preview like "5 Nov to 4 Dec" from cycleStartDay and a reference date.
- */
 export function previewCycleLabel(cycleStartDay, refYmd, language = 'en') {
   const details = previewCycleDetails(cycleStartDay, refYmd, language);
   return details ? details.label : '';

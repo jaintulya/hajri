@@ -1,35 +1,36 @@
 export const COLORS = {
-  // Warm paper-ledger palette
-  background: '#F5F1E8',
+  // Tidy paper-ledger palette (exact design tokens)
+  background: '#F7F4ED',
   surface: '#FFFFFF',
-  surfaceElevated: '#FCFBF7',
-  ink: '#1C231F',
+  surfaceElevated: '#FAF8F3',
+  ink: '#1F2421',
   secondaryInk: '#4F5752',
-  mutedInk: '#676F69',
-  primary: '#194A6B',
-  primaryDark: '#12364F',
+  mutedInk: '#646B66',
+  primary: '#1D4E6F',
+  primaryDark: '#153B55',
 
-  // Attendance stamp inks
-  present: '#176B3A',
-  half: '#9A5B00',
-  absent: '#B03028',
-  paidLeave: '#285A99',
-  holiday: '#525E69',
-  whatsapp: '#1B7A43',
+  // Attendance status inks
+  present: '#1E6B3C',
+  half: '#8A5200',
+  absent: '#A8322A',
+  paidLeave: '#2F5D9B',
+  holiday: '#55606A',
+  whatsapp: '#1E6B3C',
 
-  // Hairlines & subtle surface tints
-  border: '#E5DFD2',
-  borderStrong: '#CFC7B6',
-  track: '#EAE4D6',
-  rowAlt: '#F3EFE6',
-  primaryTint: '#EBF2F7',
-  presentTint: '#E6F4EC',
-  halfTint: '#FBF0DF',
-  absentTint: '#FCEBE9',
-  paidLeaveTint: '#EBF1FA',
-  holidayTint: '#EFF2F5',
+  // Hairline borders & flat surface tints
+  border: '#D8D2C4',
+  borderStrong: '#C5BCAE',
+  track: '#E8E3D8',
+  rowAlt: '#F2EEE4',
+  primaryTint: '#E9F0F6',
+  presentTint: '#E7F3EC',
+  halfTint: '#FAF0DF',
+  absentTint: '#FBECEB',
+  paidLeaveTint: '#EAF0F8',
+  holidayTint: '#EFF1F3',
 };
 
+// 8dp spacing grid
 export const SPACING = {
   xs: 4,
   sm: 8,
@@ -38,43 +39,41 @@ export const SPACING = {
   xl: 32,
 };
 
-export const RADIUS = 12;
+// Uniform 8dp corner radius across ledger cards, rows, inputs, and buttons
+export const RADIUS = 8;
 
 export const RADII = {
   sm: 8,
-  md: 12,
-  lg: 16,
-  sheet: 22,
-  pill: 999,
+  md: 8,
+  lg: 8,
+  sheet: 12,
+  pill: 8,
 };
 
 export const SHADOW = {
   card: {
-    shadowColor: '#1C231F',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 1,
+    elevation: 0,
   },
   floating: {
-    shadowColor: '#1C231F',
-    shadowOffset: { width: 0, height: 4 },
+    shadowColor: '#1F2421',
+    shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.14,
-    shadowRadius: 10,
-    elevation: 5,
+    shadowRadius: 8,
+    elevation: 4,
   },
 };
 
 export const TOUCH = {
   minTarget: 48,
-  mainButton: 52,
+  mainButton: 56,
 };
 
+// Body >= 17sp, labels >= 15sp, money summary = 32sp bold
 export const TYPE = {
-  caption: 13,
-  label: 14,
-  body: 16,
-  title: 19,
+  caption: 15,
+  label: 15,
+  body: 17,
+  title: 20,
   heading: 24,
   money: 32,
 };
@@ -82,10 +81,10 @@ export const TYPE = {
 export function getScaledType(textSize = 'normal') {
   if (textSize === 'large') {
     return {
-      caption: 15,
-      label: 16,
-      body: 18,
-      title: 21,
+      caption: 17,
+      label: 17,
+      body: 19,
+      title: 22,
       heading: 26,
       money: 36,
     };
