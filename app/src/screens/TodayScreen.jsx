@@ -30,7 +30,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StatusViews'
 import { MoreMarkModal } from '../components/MoreMarkModal';
 import { GiveHolidayModal } from '../components/GiveHolidayModal';
 import { AddEntryModal } from '../components/AddEntryModal';
-import { AvatarBadge, SegmentedTabs } from '../components/LedgerUI';
+import { AvatarBadge, LanguagePickerModal, SegmentedTabs } from '../components/LedgerUI';
 
 const STAMP_ACCENT = {
   present: COLORS.present,
@@ -58,7 +58,7 @@ function computeVisibleCounts(workers) {
 }
 
 export function TodayScreen({ navigation }) {
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
 
   const [selectedDate, setSelectedDate] = useState(() => getTodayKolkataLocal());
   const [serverToday, setServerToday] = useState(() => getTodayKolkataLocal());
@@ -78,6 +78,7 @@ export function TodayScreen({ navigation }) {
 
   const [moreWorkerId, setMoreWorkerId] = useState(null);
   const [holidayModalVisible, setHolidayModalVisible] = useState(false);
+  const [langModalVisible, setLangModalVisible] = useState(false);
 
   const [moneyWorker, setMoneyWorker] = useState(null);
   const [moneySubmitting, setMoneySubmitting] = useState(false);
@@ -440,6 +441,7 @@ export function TodayScreen({ navigation }) {
                   ? COLORS.mutedInk
                   : colorHex,
               fontFamily: selected ? fonts.bold : fonts.semiBold,
+              fontSize: type.label,
             },
           ]}
         >
@@ -463,25 +465,43 @@ export function TodayScreen({ navigation }) {
           />
         }
       >
-        {/* Top App Title + Quick Add */}
+        {/* Top App Title + Language & Quick Add */}
         <View style={styles.topHeader}>
           <View style={styles.brandBlock}>
-            <Text style={[styles.appName, { fontFamily: fonts.bold }]}>{t.appName}</Text>
-            <Text style={[styles.appTagline, { fontFamily: fonts.regular }]}>
+            <Text style={[styles.appName, { fontFamily: fonts.bold, fontSize: Math.max(26, type.heading + 2) }]}>
+              {t.appName}
+            </Text>
+            <Text style={[styles.appTagline, { fontFamily: fonts.regular, fontSize: type.caption }]}>
               {t.appTagline}
             </Text>
           </View>
 
-          <Pressable
-            onPress={() => navigation.navigate('WorkerForm')}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.topAddBtn, { opacity: pressed ? 0.8 : 1 }]}
-          >
-            <MaterialIcons name="person-add" size={18} color={COLORS.primary} />
-            <Text style={[styles.topAddText, { fontFamily: fonts.bold }]}>
-              {t.today.addShort}
-            </Text>
-          </Pressable>
+          <View style={styles.topActionsRow}>
+            <Pressable
+              onPress={() => setLangModalVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel={t.today.chooseLanguageTitle}
+              hitSlop={4}
+              style={({ pressed }) => [styles.langBtn, { opacity: pressed ? 0.78 : 1 }]}
+            >
+              <MaterialIcons name="translate" size={16} color={COLORS.primary} />
+              <Text style={[styles.langBtnText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
+                {language === 'hi' ? 'हिं' : language === 'gu' ? 'ગુજ' : 'EN'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => navigation.navigate('WorkerForm')}
+              accessibilityRole="button"
+              hitSlop={4}
+              style={({ pressed }) => [styles.topAddBtn, { opacity: pressed ? 0.8 : 1 }]}
+            >
+              <MaterialIcons name="person-add" size={18} color={COLORS.primary} />
+              <Text style={[styles.topAddText, { fontFamily: fonts.bold, fontSize: type.label }]}>
+                {t.today.addShort}
+              </Text>
+            </Pressable>
+          </View>
         </View>
 
         {/* Date Switcher Card */}
@@ -501,7 +521,7 @@ export function TodayScreen({ navigation }) {
             style={({ pressed }) => [styles.dateCenter, { opacity: pressed ? 0.75 : 1 }]}
           >
             <MaterialIcons name="calendar-today" size={16} color={COLORS.primary} />
-            <Text style={[styles.dateMain, { fontFamily: fonts.bold }]}>
+            <Text style={[styles.dateMain, { fontFamily: fonts.bold, fontSize: type.body + 1 }]}>
               {formatDateWithDay(selectedDate, { language })}
             </Text>
           </Pressable>
@@ -522,7 +542,7 @@ export function TodayScreen({ navigation }) {
             style={({ pressed }) => [styles.jumpTodayBtn, { opacity: pressed ? 0.75 : 1 }]}
           >
             <MaterialIcons name="today" size={16} color={COLORS.primary} />
-            <Text style={[styles.jumpTodayText, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.jumpTodayText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
               {t.today.jumpToToday}
             </Text>
           </Pressable>
@@ -548,7 +568,7 @@ export function TodayScreen({ navigation }) {
             <View style={styles.countChipsRow}>
               <View style={[styles.countChip, { backgroundColor: COLORS.presentTint }]}>
                 <View style={[styles.dot, { backgroundColor: COLORS.present }]} />
-                <Text style={[styles.countChipText, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.bold }]}>
+                <Text style={[styles.countChipText, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.bold, fontSize: type.caption }]}>
                   {formatTemplate(t.today.markedChip, { count: counts.marked })}
                 </Text>
               </View>
@@ -574,6 +594,7 @@ export function TodayScreen({ navigation }) {
                     {
                       color: counts.pending > 0 ? COLORS.half : COLORS.secondaryInk,
                       fontFamily: fonts.bold,
+                      fontSize: type.caption,
                     },
                   ]}
                 >
@@ -583,7 +604,7 @@ export function TodayScreen({ navigation }) {
 
               {counts.weeklyOffUnmarked > 0 ? (
                 <View style={[styles.countChip, { backgroundColor: COLORS.rowAlt }]}>
-                  <Text style={[styles.countChipText, TABULAR_NUMS, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold }]}>
+                  <Text style={[styles.countChipText, TABULAR_NUMS, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                     {formatTemplate(t.today.weeklyOffChip, { count: counts.weeklyOffUnmarked })}
                   </Text>
                 </View>
@@ -623,7 +644,7 @@ export function TodayScreen({ navigation }) {
               onChangeText={setSearch}
               placeholder={t.today.searchPlaceholder}
               placeholderTextColor={COLORS.mutedInk}
-              style={[styles.searchInput, { fontFamily: fonts.regular }]}
+              style={[styles.searchInput, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}
             />
             {search.length > 0 ? (
               <Pressable onPress={() => setSearch('')} hitSlop={8}>
@@ -667,7 +688,7 @@ export function TodayScreen({ navigation }) {
               ]}
             >
               <MaterialIcons name="done-all" size={18} color={COLORS.present} />
-              <Text style={[styles.bulkBtnText, { color: COLORS.present, fontFamily: fonts.bold }]}>
+              <Text style={[styles.bulkBtnText, { color: COLORS.present, fontFamily: fonts.bold, fontSize: type.label }]}>
                 {t.today.markRemainingPresent}
               </Text>
             </Pressable>
@@ -691,7 +712,7 @@ export function TodayScreen({ navigation }) {
               ]}
             >
               <MaterialIcons name="event" size={18} color={COLORS.holiday} />
-              <Text style={[styles.bulkBtnText, { color: COLORS.ink, fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.bulkBtnText, { color: COLORS.ink, fontFamily: fonts.semiBold, fontSize: type.label }]}>
                 {t.today.giveHoliday}
               </Text>
             </Pressable>
@@ -727,6 +748,8 @@ export function TodayScreen({ navigation }) {
             {visibleWorkers.map((worker) => {
               const isOtherStatus =
                 worker.status === 'paid_leave' || worker.status === 'holiday';
+              const isPendingUnmarked =
+                !worker.status && !worker.isWeeklyOff && !worker.isLocked;
               const accentColor = worker.status ? STAMP_ACCENT[worker.status] : COLORS.border;
 
               return (
@@ -755,16 +778,28 @@ export function TodayScreen({ navigation }) {
                         />
 
                         <View style={styles.workerTextBlock}>
-                          <Text style={[styles.workerName, { fontFamily: fonts.bold }]}>
+                          <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: type.body + 1 }]}>
                             {worker.name}
                           </Text>
-                          <Text style={[styles.workerRole, { fontFamily: fonts.regular }]}>
+                          <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
                             {worker.role} •{' '}
                             {worker.category === 'house' ? t.common.house : t.common.business}
                           </Text>
+                          <Text style={[styles.openHint, { fontFamily: fonts.medium, fontSize: type.caption - 1 }]}>
+                            {t.today.openAccountHint}
+                          </Text>
 
-                          {worker.isWeeklyOff || worker.isLocked || isOtherStatus ? (
+                          {worker.isWeeklyOff || worker.isLocked || isOtherStatus || isPendingUnmarked ? (
                             <View style={styles.tagRow}>
+                              {isPendingUnmarked ? (
+                                <View style={[styles.tag, { backgroundColor: COLORS.rowAlt }]}>
+                                  <MaterialIcons name="schedule" size={13} color={COLORS.secondaryInk} />
+                                  <Text style={[styles.tagText, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold }]}>
+                                    {t.today.pendingTag}
+                                  </Text>
+                                </View>
+                              ) : null}
+
                               {worker.isWeeklyOff ? (
                                 <View style={[styles.tag, { backgroundColor: COLORS.rowAlt }]}>
                                   <MaterialIcons name="weekend" size={13} color={COLORS.secondaryInk} />
@@ -830,12 +865,16 @@ export function TodayScreen({ navigation }) {
                         disabled={worker.isLocked || bulkSubmitting}
                         accessibilityRole="button"
                         accessibilityLabel={`${t.today.more} ${worker.name}`}
+                        hitSlop={4}
                         style={({ pressed }) => [
                           styles.moreBtn,
                           { opacity: worker.isLocked ? 0.4 : pressed ? 0.7 : 1 },
                         ]}
                       >
-                        <MaterialIcons name="more-horiz" size={22} color={COLORS.primary} />
+                        <MaterialIcons name="more-horiz" size={18} color={COLORS.primary} />
+                        <Text style={[styles.moreBtnText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
+                          {t.today.more}
+                        </Text>
                       </Pressable>
                     </View>
 
@@ -854,7 +893,7 @@ export function TodayScreen({ navigation }) {
 
       {undoState ? (
         <View style={[styles.undoBar, SHADOW.floating]}>
-          <Text style={[styles.undoText, { fontFamily: fonts.medium }]} numberOfLines={2}>
+          <Text style={[styles.undoText, { fontFamily: fonts.medium, fontSize: type.label }]} numberOfLines={2}>
             {undoState.label}
           </Text>
           {!undoState.infoOnly ? (
@@ -864,7 +903,7 @@ export function TodayScreen({ navigation }) {
               style={({ pressed }) => [styles.undoBtn, { opacity: pressed ? 0.8 : 1 }]}
             >
               <MaterialIcons name="undo" size={18} color={COLORS.surface} />
-              <Text style={[styles.undoBtnText, { fontFamily: fonts.bold }]}>
+              <Text style={[styles.undoBtnText, { fontFamily: fonts.bold, fontSize: type.label }]}>
                 {t.today.undo}
               </Text>
             </Pressable>
@@ -923,6 +962,11 @@ export function TodayScreen({ navigation }) {
         onClose={() => setHolidayModalVisible(false)}
         onConfirm={handleApplyHoliday}
       />
+
+      <LanguagePickerModal
+        visible={langModalVisible}
+        onClose={() => setLangModalVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -962,11 +1006,31 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryInk,
     marginTop: 1,
   },
+  topActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs + 2,
+  },
+  langBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 44,
+    paddingHorizontal: SPACING.sm + 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  langBtnText: {
+    fontSize: TYPE.caption,
+    color: COLORS.primary,
+  },
   topAddBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: SPACING.sm + 6,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.primaryTint,
@@ -1153,6 +1217,11 @@ const styles = StyleSheet.create({
     color: COLORS.secondaryInk,
     marginTop: 1,
   },
+  openHint: {
+    fontSize: 12,
+    color: COLORS.primary,
+    marginTop: 2,
+  },
   tagRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1171,12 +1240,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   moreBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: COLORS.rowAlt,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.rowAlt,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  moreBtnText: {
+    fontSize: TYPE.caption,
+    color: COLORS.primary,
   },
   statusRow: {
     flexDirection: 'row',

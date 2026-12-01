@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StatusViews'
 import { AvatarBadge, SegmentedTabs } from '../components/LedgerUI';
 
 export function WorkersScreen({ navigation }) {
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
 
   const hasLoadedRef = useRef(false);
   const [loading, setLoading] = useState(true);
@@ -117,21 +117,21 @@ export function WorkersScreen({ navigation }) {
             />
 
             <View style={styles.nameBlock}>
-              <Text style={[styles.rowName, { fontFamily: fonts.bold }]} numberOfLines={1}>
+              <Text style={[styles.rowName, { fontFamily: fonts.bold, fontSize: type.body + 1 }]} numberOfLines={1}>
                 {worker.name}
               </Text>
-              <Text style={[styles.rowRole, { fontFamily: fonts.regular }]} numberOfLines={1}>
+              <Text style={[styles.rowRole, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]} numberOfLines={1}>
                 {worker.role} •{' '}
                 {worker.category === 'house' ? t.common.house : t.common.business}
               </Text>
             </View>
 
             <View style={styles.salaryCol}>
-              <Text style={[styles.salaryNum, TABULAR_NUMS, { fontFamily: fonts.bold }]}>
+              <Text style={[styles.salaryNum, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.body + 1 }]}>
                 {formatRupees(worker.monthlySalary)}
               </Text>
-              <Text style={[styles.salarySub, { fontFamily: fonts.regular }]}>
-                {formatTemplate(t.workers.perMonth, { amount: '' }).replace(/^\s*\/\s*/, '/ ')}
+              <Text style={[styles.salarySub, { fontFamily: fonts.regular, fontSize: Math.max(12, type.caption - 1) }]}>
+                {t.workers.perMonthUnit}
               </Text>
             </View>
 
@@ -139,6 +139,7 @@ export function WorkersScreen({ navigation }) {
               onPress={() => navigation.navigate('WorkerForm', { worker })}
               accessibilityRole="button"
               accessibilityLabel={`${t.common.edit} ${worker.name}`}
+              hitSlop={6}
               style={({ pressed }) => [styles.editCircle, { opacity: pressed ? 0.65 : 1 }]}
             >
               <MaterialIcons name="edit" size={18} color={COLORS.primary} />
@@ -148,14 +149,14 @@ export function WorkersScreen({ navigation }) {
           <View style={styles.cardFooter}>
             <View style={[styles.statusPill, { backgroundColor: badgeTheme.bg }]}>
               <MaterialIcons name={badgeTheme.icon} size={14} color={badgeTheme.color} />
-              <Text style={[styles.statusPillText, { color: badgeTheme.color, fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.statusPillText, { color: badgeTheme.color, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                 {salaryDateText}
               </Text>
             </View>
 
             {worker.leftDate ? (
               <View style={[styles.statusPill, { backgroundColor: COLORS.absentTint }]}>
-                <Text style={[styles.statusPillText, { color: COLORS.absent, fontFamily: fonts.semiBold }]}>
+                <Text style={[styles.statusPillText, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                   {formatTemplate(t.workers.leftOn, {
                     date: formatDateShort(worker.leftDate, { includeYear: true, language }),
                   })}
@@ -175,14 +176,16 @@ export function WorkersScreen({ navigation }) {
     >
       {/* Top Header */}
       <View style={styles.headerRow}>
-        <Text style={[styles.title, { fontFamily: fonts.bold }]}>{t.workers.title}</Text>
+        <Text style={[styles.title, { fontFamily: fonts.bold, fontSize: Math.max(26, type.heading + 2) }]}>
+          {t.workers.title}
+        </Text>
         <Pressable
           onPress={() => navigation.navigate('WorkerForm')}
           accessibilityRole="button"
           style={({ pressed }) => [styles.addPillBtn, SHADOW.card, { opacity: pressed ? 0.85 : 1 }]}
         >
           <MaterialIcons name="person-add" size={18} color={COLORS.surface} />
-          <Text style={[styles.addPillText, { fontFamily: fonts.bold }]}>
+          <Text style={[styles.addPillText, { fontFamily: fonts.bold, fontSize: type.label }]}>
             {t.workers.addWorker}
           </Text>
         </Pressable>
@@ -192,17 +195,17 @@ export function WorkersScreen({ navigation }) {
       {workers.length > 0 ? (
         <View style={[styles.overviewCard, SHADOW.card]}>
           <View style={styles.overviewLeft}>
-            <Text style={[styles.overviewLabel, { fontFamily: fonts.medium }]}>
+            <Text style={[styles.overviewLabel, { fontFamily: fonts.medium, fontSize: type.caption }]}>
               {t.workers.monthlyPayrollLabel}
             </Text>
-            <Text style={[styles.overviewMoney, TABULAR_NUMS, { fontFamily: fonts.bold }]}>
+            <Text style={[styles.overviewMoney, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.money - 4 }]}>
               {formatRupees(stats.totalPayroll)}
             </Text>
           </View>
 
           <View style={styles.overviewRight}>
             <View style={styles.overviewStatPill}>
-              <Text style={[styles.overviewStatText, TABULAR_NUMS, { fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.overviewStatText, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                 {stats.activeCount} {t.workers.activeStaffLabel}
               </Text>
             </View>
@@ -212,7 +215,7 @@ export function WorkersScreen({ navigation }) {
                 style={({ pressed }) => [styles.dueBadge, { opacity: pressed ? 0.8 : 1 }]}
               >
                 <MaterialIcons name="notifications-active" size={14} color={COLORS.half} />
-                <Text style={[styles.dueBadgeText, TABULAR_NUMS, { fontFamily: fonts.bold }]}>
+                <Text style={[styles.dueBadgeText, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.caption }]}>
                   {formatTemplate(t.workers.dueNowBanner, { count: stats.dueCount })}
                 </Text>
               </Pressable>
@@ -243,7 +246,7 @@ export function WorkersScreen({ navigation }) {
               onChangeText={setSearch}
               placeholder={t.workers.searchPlaceholder}
               placeholderTextColor={COLORS.mutedInk}
-              style={[styles.searchInput, { fontFamily: fonts.regular }]}
+              style={[styles.searchInput, { fontFamily: fonts.regular, fontSize: type.body }]}
             />
             {search.length > 0 ? (
               <Pressable onPress={() => setSearch('')} hitSlop={8} style={styles.clearBtn}>
@@ -286,7 +289,7 @@ export function WorkersScreen({ navigation }) {
             </View>
           ) : leftWorkers.length > 0 ? (
             <View style={[styles.emptyInlineCard, SHADOW.card]}>
-              <Text style={[styles.rowRole, { fontFamily: fonts.regular }]}>
+              <Text style={[styles.rowRole, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
                 {t.workers.noActiveNotice}
               </Text>
             </View>
@@ -294,7 +297,7 @@ export function WorkersScreen({ navigation }) {
 
           {leftWorkers.length > 0 ? (
             <View style={styles.leftSection}>
-              <Text style={[styles.sectionHeading, { fontFamily: fonts.bold }]}>
+              <Text style={[styles.sectionHeading, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
                 {formatTemplate(t.workers.leftWorkersHeading, { count: leftWorkers.length })}
               </Text>
               <View style={styles.cardsStack}>
@@ -324,7 +327,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.primary,
@@ -451,9 +454,9 @@ const styles = StyleSheet.create({
     color: COLORS.mutedInk,
   },
   editCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: COLORS.rowAlt,
     alignItems: 'center',
     justifyContent: 'center',

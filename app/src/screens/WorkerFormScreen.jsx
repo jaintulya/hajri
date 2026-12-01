@@ -33,7 +33,7 @@ export function WorkerFormScreen({ navigation, route }) {
   const isEditing = Boolean(editingWorker);
   const isLockedCycleFields = Boolean(editingWorker && editingWorker.hasSettlements);
 
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
 
   const initialCategory = editingWorker ? editingWorker.category : 'house';
   const initialRole = editingWorker ? editingWorker.role : t.roles[initialCategory][0];
@@ -257,11 +257,11 @@ export function WorkerFormScreen({ navigation, route }) {
       ) : null}
 
       {/* Section 1: Staff details */}
-      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold }]}>
+      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.workerForm.sectionDetails}
       </Text>
       <View style={[styles.panel, SHADOW.card]}>
-        <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+        <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
           {t.workerForm.categoryLabel}
         </Text>
         <SegmentedTabs
@@ -274,7 +274,7 @@ export function WorkerFormScreen({ navigation, route }) {
           ]}
         />
 
-        <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+        <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
           {t.workerForm.roleLabel}
         </Text>
         <View style={styles.chipWrap}>
@@ -301,6 +301,7 @@ export function WorkerFormScreen({ navigation, route }) {
                     {
                       color: selected ? COLORS.surface : COLORS.ink,
                       fontFamily: fonts.semiBold,
+                      fontSize: type.label,
                     },
                   ]}
                 >
@@ -328,6 +329,7 @@ export function WorkerFormScreen({ navigation, route }) {
                 {
                   color: selectedRoleChip === 'other' ? COLORS.surface : COLORS.ink,
                   fontFamily: fonts.semiBold,
+                  fontSize: type.label,
                 },
               ]}
             >
@@ -336,7 +338,7 @@ export function WorkerFormScreen({ navigation, route }) {
           </Pressable>
         </View>
         {fieldErrors.role && selectedRoleChip !== 'other' ? (
-          <Text style={[styles.errorText, { fontFamily: fonts.medium }]}>
+          <Text style={[styles.errorText, { fontFamily: fonts.medium, fontSize: type.label }]}>
             {fieldErrors.role}
           </Text>
         ) : null}
@@ -384,7 +386,7 @@ export function WorkerFormScreen({ navigation, route }) {
       </View>
 
       {/* Section 2: Salary & Date Cycle */}
-      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold }]}>
+      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.workerForm.sectionSchedule}
       </Text>
       <View style={[styles.panel, SHADOW.card]}>
@@ -415,7 +417,7 @@ export function WorkerFormScreen({ navigation, route }) {
         ) : null}
 
         <View style={styles.fieldGroup}>
-          <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
             {t.workerForm.startDateLabel}
           </Text>
           <Pressable
@@ -433,20 +435,20 @@ export function WorkerFormScreen({ navigation, route }) {
             ]}
           >
             <MaterialIcons name="calendar-today" size={19} color={COLORS.primary} />
-            <Text style={[styles.dateBtnText, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.dateBtnText, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
               {formatDateShort(startDate, { includeYear: true, language })}
             </Text>
             {!isLockedCycleFields ? (
-              <Text style={[styles.changeDateText, { fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.changeDateText, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
                 {t.workerForm.pickDate}
               </Text>
             ) : null}
           </Pressable>
-          <Text style={[styles.helpText, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
             {t.workerForm.startDateHelp}
           </Text>
           {fieldErrors.startDate ? (
-            <Text style={[styles.errorText, { fontFamily: fonts.medium }]}>
+            <Text style={[styles.errorText, { fontFamily: fonts.medium, fontSize: type.label }]}>
               {fieldErrors.startDate}
             </Text>
           ) : null}
@@ -476,7 +478,7 @@ export function WorkerFormScreen({ navigation, route }) {
 
         {!isLockedCycleFields ? (
           <>
-            <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
               {t.workerForm.cycleModeLabel}
             </Text>
             <SegmentedTabs
@@ -512,7 +514,7 @@ export function WorkerFormScreen({ navigation, route }) {
         {cycleHelperText ? (
           <View style={styles.ratePreviewPill}>
             <MaterialIcons name="calculate" size={18} color={COLORS.primary} />
-            <Text style={[styles.ratePreviewText, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.ratePreviewText, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
               {cycleHelperText}
             </Text>
           </View>
@@ -520,7 +522,7 @@ export function WorkerFormScreen({ navigation, route }) {
       </View>
 
       {/* Section 3: Weekly Off */}
-      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold }]}>
+      <Text style={[styles.sectionHeader, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.workerForm.sectionWeeklyOff}
       </Text>
       <View style={[styles.panel, SHADOW.card]}>
@@ -541,6 +543,7 @@ export function WorkerFormScreen({ navigation, route }) {
                 {
                   color: weeklyOff === null ? COLORS.surface : COLORS.ink,
                   fontFamily: fonts.semiBold,
+                  fontSize: type.label,
                 },
               ]}
             >
@@ -567,6 +570,7 @@ export function WorkerFormScreen({ navigation, route }) {
                     {
                       color: selected ? COLORS.surface : COLORS.ink,
                       fontFamily: fonts.semiBold,
+                      fontSize: type.label,
                     },
                   ]}
                 >
@@ -576,7 +580,7 @@ export function WorkerFormScreen({ navigation, route }) {
             );
           })}
         </View>
-        <Text style={[styles.helpText, { fontFamily: fonts.regular }]}>
+        <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
           {t.workerForm.weeklyOffHelp}
         </Text>
       </View>
@@ -592,10 +596,10 @@ export function WorkerFormScreen({ navigation, route }) {
       {/* Lifecycle Actions when editing */}
       {isEditing && !editingWorker.leftDate ? (
         <View style={[styles.panel, SHADOW.card, styles.lifecycleCard]}>
-          <Text style={[styles.leftTitle, { fontFamily: fonts.bold }]}>
+          <Text style={[styles.leftTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
             {t.workerForm.markLeftTitle}
           </Text>
-          <Text style={[styles.helpText, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
             {t.workerForm.markLeftHelp}
           </Text>
 
@@ -604,10 +608,10 @@ export function WorkerFormScreen({ navigation, route }) {
             style={[styles.dateBtn, { marginTop: SPACING.sm }]}
           >
             <MaterialIcons name="event" size={19} color={COLORS.absent} />
-            <Text style={[styles.dateBtnText, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.dateBtnText, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
               {formatDateShort(leftDateDraft, { includeYear: true, language })}
             </Text>
-            <Text style={[styles.changeDateText, { color: COLORS.absent, fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.changeDateText, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.label }]}>
               {t.workerForm.pickDate}
             </Text>
           </Pressable>
@@ -638,10 +642,10 @@ export function WorkerFormScreen({ navigation, route }) {
         </View>
       ) : isEditing && editingWorker.leftDate ? (
         <View style={[styles.panel, SHADOW.card, styles.lifecycleCard]}>
-          <Text style={[styles.rejoinTitle, { fontFamily: fonts.bold }]}>
+          <Text style={[styles.rejoinTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
             {t.workerForm.rejoinTitle}
           </Text>
-          <Text style={[styles.helpText, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
             {t.workerForm.rejoinHelp}
           </Text>
           <PrimaryButton
@@ -721,7 +725,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   chip: {
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: RADII.pill,
     borderWidth: 1,
     paddingHorizontal: SPACING.md,

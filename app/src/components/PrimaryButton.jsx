@@ -14,7 +14,7 @@ export function PrimaryButton({
   icon = null,
   style,
 }) {
-  const { fonts } = useLanguage();
+  const { fonts, type } = useLanguage();
   const isDisabled = disabled || loading;
 
   const paletteMap = {
@@ -61,7 +61,7 @@ export function PrimaryButton({
             style={[
               styles.label,
               {
-                fontSize: isSmall ? TYPE.label : TYPE.body,
+                fontSize: isSmall ? type.label : type.body,
                 color: palette.text,
                 fontFamily: fonts.semiBold,
               },

@@ -25,7 +25,7 @@ const METHODS = [
 
 export function MarkPaidScreen({ navigation, route }) {
   const { worker, cycle, summary } = route.params;
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
 
   const [method, setMethod] = useState('cash');
   const [paidOn, setPaidOn] = useState(() => getTodayKolkataLocal());
@@ -68,8 +68,10 @@ export function MarkPaidScreen({ navigation, route }) {
         <View style={styles.workerHeader}>
           <AvatarBadge name={worker.name} category={worker.category} size={46} />
           <View style={styles.workerMeta}>
-            <Text style={[styles.workerName, { fontFamily: fonts.bold }]}>{worker.name}</Text>
-            <Text style={[styles.workerRole, { fontFamily: fonts.regular }]}>
+            <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: type.title }]}>
+              {worker.name}
+            </Text>
+            <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
               {worker.role} • {formatDateShort(cycle.cycleStart, { language })} {t.common.toWord}{' '}
               {formatDateShort(cycle.cycleEnd, { includeYear: true, language })}
             </Text>
@@ -77,10 +79,10 @@ export function MarkPaidScreen({ navigation, route }) {
         </View>
 
         <View style={styles.amountBox}>
-          <Text style={[styles.amountLabel, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.amountLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
             {amountLabel}
           </Text>
-          <Text style={[styles.amountValue, TABULAR_NUMS, { fontFamily: fonts.bold }]}>
+          <Text style={[styles.amountValue, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.money }]}>
             {formatRupees(summary.paymentAmount)}
           </Text>
         </View>
@@ -124,7 +126,7 @@ export function MarkPaidScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+        <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
           {t.markPaid.methodLabel}
         </Text>
         <SegmentedTabs
@@ -138,7 +140,7 @@ export function MarkPaidScreen({ navigation, route }) {
           }))}
         />
 
-        <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+        <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
           {t.markPaid.paidOnLabel}
         </Text>
         <Pressable
@@ -147,10 +149,10 @@ export function MarkPaidScreen({ navigation, route }) {
           style={styles.dateBtn}
         >
           <MaterialIcons name="calendar-today" size={19} color={COLORS.primary} />
-          <Text style={[styles.dateText, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.dateText, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
             {formatDateShort(paidOn, { includeYear: true, language })}
           </Text>
-          <Text style={[styles.changeText, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.changeText, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
             {t.workerForm.pickDate}
           </Text>
         </Pressable>

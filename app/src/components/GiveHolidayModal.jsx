@@ -24,7 +24,7 @@ export function GiveHolidayModal({
   onClose,
   onConfirm,
 }) {
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
   const eligible = workers.filter((w) => !w.isLocked);
   const [selectedIds, setSelectedIds] = useState([]);
 
@@ -95,7 +95,7 @@ export function GiveHolidayModal({
           <View style={styles.quickRow}>
             <Pressable onPress={selectAll} style={styles.quickBtn}>
               <MaterialIcons name="done-all" size={18} color={COLORS.primary} />
-              <Text style={[styles.quickText, { fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.quickText, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
                 {t.common.selectAll}
               </Text>
             </Pressable>
@@ -104,7 +104,7 @@ export function GiveHolidayModal({
               <Text
                 style={[
                   styles.quickText,
-                  { color: COLORS.secondaryInk, fontFamily: fonts.semiBold },
+                  { color: COLORS.secondaryInk, fontFamily: fonts.semiBold, fontSize: type.label },
                 ]}
               >
                 {t.common.clearSelection}
@@ -129,10 +129,10 @@ export function GiveHolidayModal({
                     size={38}
                   />
                   <View style={styles.rowBody}>
-                    <Text style={[styles.rowName, { fontFamily: fonts.bold }]}>
+                    <Text style={[styles.rowName, { fontFamily: fonts.bold, fontSize: type.body }]}>
                       {worker.name}
                     </Text>
-                    <Text style={[styles.rowMeta, { fontFamily: fonts.regular }]}>
+                    <Text style={[styles.rowMeta, { fontFamily: fonts.regular, fontSize: type.caption }]}>
                       {worker.role}
                       {statusText
                         ? ` • ${formatTemplate(t.today.currentlyMarked, { status: statusText })}`

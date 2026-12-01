@@ -4,8 +4,8 @@ export const COLORS = {
   surface: '#FFFFFF',
   surfaceElevated: '#FCFBF7',
   ink: '#1C231F',
-  secondaryInk: '#59615B',
-  mutedInk: '#8A8F89',
+  secondaryInk: '#4F5752',
+  mutedInk: '#676F69',
   primary: '#194A6B',
   primaryDark: '#12364F',
 
@@ -78,6 +78,20 @@ export const TYPE = {
   heading: 24,
   money: 32,
 };
+
+export function getScaledType(textSize = 'normal') {
+  if (textSize === 'large') {
+    return {
+      caption: 15,
+      label: 16,
+      body: 18,
+      title: 21,
+      heading: 26,
+      money: 36,
+    };
+  }
+  return TYPE;
+}
 
 export const TABULAR_NUMS = {
   fontVariant: ['tabular-nums'],

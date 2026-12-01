@@ -100,6 +100,78 @@ export async function getLocalStats() {
   });
 }
 
+export async function exportLocalBackup() {
+  return withQueue(async () => {
+    const db = await readDb();
+    return JSON.stringify(
+      {
+        app: 'hajri',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        data: {
+          workers: db.workers,
+          attendance: db.attendance,
+          entries: db.entries,
+          settlements: db.settlements,
+        },
+      },
+      null,
+      2
+    );
+  });
+}
+
+export function parseBackupPayload(rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    throw createHttpError('Paste backup text first.', 400);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText.trim());
+  } catch {
+    throw createHttpError('Invalid backup text. Please paste the full JSON exported from Hajri.', 400);
+  }
+  const source = parsed && typeof parsed === 'object' && parsed.data && typeof parsed.data === 'object'
+    ? parsed.data
+    : parsed;
+  if (
+    !source ||
+    typeof source !== 'object' ||
+    !Array.isArray(source.workers) ||
+    !Array.isArray(source.attendance) ||
+    !Array.isArray(source.entries) ||
+    !Array.isArray(source.settlements)
+  ) {
+    throw createHttpError('Backup format does not match Hajri data.', 400);
+  }
+
+  for (const w of source.workers) {
+    if (!w || typeof w !== 'object' || !w.id || typeof w.name !== 'string' || !isValidYMD(w.startDate)) {
+      throw createHttpError('Backup contains an invalid worker record.', 400);
+    }
+  }
+
+  return {
+    workers: source.workers,
+    attendance: source.attendance,
+    entries: source.entries,
+    settlements: source.settlements,
+  };
+}
+
+export async function importLocalBackup(rawText) {
+  const nextDb = parseBackupPayload(rawText);
+  return withQueue(async () => {
+    await writeDb(nextDb);
+    return {
+      workersCount: nextDb.workers.length,
+      attendanceCount: nextDb.attendance.length,
+      entriesCount: nextDb.entries.length,
+      settlementsCount: nextDb.settlements.length,
+    };
+  });
+}
+
 // --- Input validators ---
 
 function validateText(raw, label, maxLength = 80) {

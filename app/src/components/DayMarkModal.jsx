@@ -17,7 +17,7 @@ const STATUS_OPTIONS = [
 ];
 
 export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear }) {
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
   if (!day) return null;
 
   return (
@@ -70,7 +70,7 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
                     <Text
                       style={[
                         styles.stampText,
-                        { color: selected ? COLORS.surface : opt.color, fontFamily: fonts.bold },
+                        { color: selected ? COLORS.surface : opt.color, fontFamily: fonts.bold, fontSize: type.body },
                       ]}
                     >
                       {t.statusStamps[opt.key]}
@@ -86,6 +86,7 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
                             ? COLORS.secondaryInk
                             : COLORS.ink,
                         fontFamily: fonts.semiBold,
+                        fontSize: type.body,
                       },
                     ]}
                   >
@@ -118,7 +119,7 @@ export function DayMarkModal({ visible, day, saving, onClose, onSelect, onClear 
                 <Text
                   style={[
                     styles.optionText,
-                    { color: COLORS.absent, fontFamily: fonts.semiBold },
+                    { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.body },
                   ]}
                 >
                   {t.statuses.clear}

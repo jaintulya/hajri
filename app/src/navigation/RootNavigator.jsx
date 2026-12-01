@@ -17,7 +17,7 @@ const AppStack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
 function MainTabs() {
-  const { t, fonts } = useLanguage();
+  const { t, fonts, type } = useLanguage();
   const insets = useSafeAreaInsets();
 
   return (
@@ -41,7 +41,7 @@ function MainTabs() {
         },
         tabBarLabelStyle: {
           fontFamily: fonts.semiBold,
-          fontSize: TYPE.caption,
+          fontSize: type.caption,
           marginBottom: 2,
         },
         tabBarIcon: ({ color, size }) => {
@@ -72,14 +72,14 @@ function MainTabs() {
 }
 
 export function RootNavigator() {
-  const { t, fonts } = useLanguage();
+  const { t, fonts, type } = useLanguage();
 
   const stackHeaderOptions = {
     headerShown: true,
     headerShadowVisible: false,
     headerStyle: { backgroundColor: COLORS.surfaceElevated },
     headerTintColor: COLORS.ink,
-    headerTitleStyle: { fontFamily: fonts.bold, fontSize: TYPE.title },
+    headerTitleStyle: { fontFamily: fonts.bold, fontSize: type.title },
   };
 
   return (

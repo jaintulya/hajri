@@ -31,7 +31,7 @@ export function AddEntryModal({
   onClose,
   onSave,
 }) {
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
   const [selectedType, setSelectedType] = useState(entryType || 'advance');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(defaultDate);
@@ -104,7 +104,7 @@ export function AddEntryModal({
               error={amountError}
             />
 
-            <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
               {t.workerDetail.entryModal.dateLabel}
             </Text>
             <Pressable
@@ -113,10 +113,10 @@ export function AddEntryModal({
               style={styles.dateBtn}
             >
               <MaterialIcons name="calendar-today" size={20} color={COLORS.primary} />
-              <Text style={[styles.dateBtnText, { fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.dateBtnText, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
                 {formatDateShort(date, { includeYear: true, language })}
               </Text>
-              <Text style={[styles.changeText, { fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.changeText, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
                 {t.workerForm.pickDate}
               </Text>
             </Pressable>

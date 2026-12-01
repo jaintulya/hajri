@@ -1,18 +1,35 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import { clearAllLocalData, getLocalStats } from '../local/localDb';
+import {
+  clearAllLocalData,
+  exportLocalBackup,
+  getLocalStats,
+  importLocalBackup,
+} from '../local/localDb';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate, LANGUAGES as LANG_OPTIONS } from '../strings';
 import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
-import { ScreenContainer } from '../components/ScreenContainer';
+import { InlineBanner, ScreenContainer } from '../components/ScreenContainer';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { SegmentedTabs } from '../components/LedgerUI';
+import { RestoreBackupModal } from '../components/RestoreBackupModal';
 
 export function SettingsScreen({ navigation }) {
-  const { language, setLanguage, t, fonts } = useLanguage();
+  const { language, setLanguage, textSize, setTextSize, t, fonts, type } = useLanguage();
   const [clearing, setClearing] = useState(false);
   const [stats, setStats] = useState({ workersCount: 0, settlementsCount: 0 });
+  const [exporting, setExporting] = useState(false);
+  const [restoreVisible, setRestoreVisible] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
+  const [backupNotice, setBackupNotice] = useState(null);
+
+  const refreshStats = useCallback(async () => {
+    const res = await getLocalStats();
+    if (res) setStats(res);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -28,6 +45,48 @@ export function SettingsScreen({ navigation }) {
     }, [])
   );
 
+  async function handleExportBackup() {
+    if (exporting) return;
+    setBackupNotice(null);
+    if (stats.workersCount === 0) {
+      setBackupNotice({ tone: 'error', message: t.settings.exportEmptyError });
+      return;
+    }
+    setExporting(true);
+    try {
+      const json = await exportLocalBackup();
+      await Share.share({
+        message: json,
+        title: t.settings.exportBackupButton,
+      });
+    } catch {
+      setBackupNotice({ tone: 'error', message: t.common.shareFailed });
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleRestoreBackup(rawText) {
+    if (restoring) return;
+    setRestoring(true);
+    setRestoreError('');
+    try {
+      const result = await importLocalBackup(rawText);
+      setRestoreVisible(false);
+      await refreshStats();
+      setBackupNotice({
+        tone: 'success',
+        message: formatTemplate(t.settings.restoreSuccess, {
+          workers: result.workersCount,
+        }),
+      });
+    } catch (err) {
+      setRestoreError(err && err.message ? err.message : t.common.unexpectedError);
+    } finally {
+      setRestoring(false);
+    }
+  }
+
   function confirmClearData() {
     if (clearing) return;
     Alert.alert(t.settings.clearDataConfirmTitle, t.settings.clearDataConfirmBody, [
@@ -40,6 +99,7 @@ export function SettingsScreen({ navigation }) {
           try {
             await clearAllLocalData();
             setStats({ workersCount: 0, settlementsCount: 0 });
+            setBackupNotice(null);
             navigation.navigate('TodayTab');
           } finally {
             setClearing(false);
@@ -51,9 +111,11 @@ export function SettingsScreen({ navigation }) {
 
   return (
     <ScreenContainer>
-      <Text style={[styles.pageTitle, { fontFamily: fonts.bold }]}>{t.settings.title}</Text>
+      <Text style={[styles.pageTitle, { fontFamily: fonts.bold, fontSize: Math.max(26, type.heading + 2) }]}>
+        {t.settings.title}
+      </Text>
 
-      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold }]}>
+      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.settings.accountSection}
       </Text>
       <View style={[styles.sectionBox, SHADOW.card]}>
@@ -62,10 +124,10 @@ export function SettingsScreen({ navigation }) {
             <MaterialIcons name="person-outline" size={20} color={COLORS.primary} />
           </View>
           <View style={styles.rowTextWrap}>
-            <Text style={[styles.rowKey, { fontFamily: fonts.regular }]}>
+            <Text style={[styles.rowKey, { fontFamily: fonts.regular, fontSize: type.caption }]}>
               {t.settings.modeLabel}
             </Text>
-            <Text style={[styles.rowVal, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.rowVal, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
               {t.settings.modeGuest}
             </Text>
           </View>
@@ -76,10 +138,10 @@ export function SettingsScreen({ navigation }) {
             <MaterialIcons name="smartphone" size={20} color={COLORS.present} />
           </View>
           <View style={styles.rowTextWrap}>
-            <Text style={[styles.rowKey, { fontFamily: fonts.regular }]}>
+            <Text style={[styles.rowKey, { fontFamily: fonts.regular, fontSize: type.caption }]}>
               {t.settings.storageLabel}
             </Text>
-            <Text style={[styles.rowVal, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.rowVal, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
               {t.settings.storageDevice}
             </Text>
           </View>
@@ -90,10 +152,10 @@ export function SettingsScreen({ navigation }) {
             <MaterialIcons name="folder-open" size={20} color={COLORS.half} />
           </View>
           <View style={styles.rowTextWrap}>
-            <Text style={[styles.rowKey, { fontFamily: fonts.regular }]}>
+            <Text style={[styles.rowKey, { fontFamily: fonts.regular, fontSize: type.caption }]}>
               {t.settings.recordsLabel}
             </Text>
-            <Text style={[styles.rowVal, TABULAR_NUMS, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.rowVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
               {formatTemplate(t.settings.recordsSummary, {
                 workers: stats.workersCount,
                 payments: stats.settlementsCount,
@@ -103,11 +165,11 @@ export function SettingsScreen({ navigation }) {
         </View>
       </View>
 
-      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold }]}>
+      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.settings.languageSection}
       </Text>
       <View style={[styles.sectionBox, SHADOW.card]}>
-        <Text style={[styles.helpText, { fontFamily: fonts.regular }]}>
+        <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
           {t.settings.languageHelp}
         </Text>
         <View style={styles.langRow}>
@@ -134,6 +196,7 @@ export function SettingsScreen({ navigation }) {
                     {
                       color: selected ? COLORS.surface : COLORS.ink,
                       fontFamily: selected ? fonts.bold : fonts.semiBold,
+                      fontSize: type.body,
                     },
                   ]}
                 >
@@ -150,14 +213,65 @@ export function SettingsScreen({ navigation }) {
         </View>
       </View>
 
-      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold }]}>
+      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
+        {t.settings.textSizeLabel}
+      </Text>
+      <View style={[styles.sectionBox, SHADOW.card]}>
+        <Text style={[styles.helpText, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+          {t.settings.textSizeHelp}
+        </Text>
+        <SegmentedTabs
+          value={textSize}
+          onChange={setTextSize}
+          style={styles.textSizeTabs}
+          items={[
+            { key: 'normal', label: t.settings.textSizeNormal },
+            { key: 'large', label: t.settings.textSizeLarge },
+          ]}
+        />
+      </View>
+
+      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
+        {t.settings.backupSection}
+      </Text>
+      <View style={[styles.sectionBox, SHADOW.card]}>
+        {backupNotice ? (
+          <View style={styles.bannerGap}>
+            <InlineBanner tone={backupNotice.tone} message={backupNotice.message} />
+          </View>
+        ) : null}
+
+        <View style={styles.backupActions}>
+          <PrimaryButton
+            label={t.settings.exportBackupButton}
+            onPress={handleExportBackup}
+            variant="soft"
+            size="sm"
+            icon="upload-file"
+            loading={exporting}
+          />
+          <PrimaryButton
+            label={t.settings.restoreBackupButton}
+            onPress={() => {
+              setRestoreError('');
+              setBackupNotice(null);
+              setRestoreVisible(true);
+            }}
+            variant="outlined"
+            size="sm"
+            icon="restore"
+          />
+        </View>
+      </View>
+
+      <Text style={[styles.sectionLabel, { fontFamily: fonts.bold, fontSize: type.caption + 1 }]}>
         {t.settings.aboutSection}
       </Text>
       <View style={[styles.sectionBox, SHADOW.card]}>
-        <Text style={[styles.aboutText, { fontFamily: fonts.regular }]}>
+        <Text style={[styles.aboutText, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
           {t.settings.aboutText}
         </Text>
-        <Text style={[styles.versionText, { fontFamily: fonts.semiBold }]}>
+        <Text style={[styles.versionText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
           {t.settings.versionLabel}
         </Text>
       </View>
@@ -170,6 +284,14 @@ export function SettingsScreen({ navigation }) {
         icon="delete-forever"
         loading={clearing}
         style={styles.clearBtn}
+      />
+
+      <RestoreBackupModal
+        visible={restoreVisible}
+        restoring={restoring}
+        serverError={restoreError}
+        onClose={() => setRestoreVisible(false)}
+        onRestore={handleRestoreBackup}
       />
     </ScreenContainer>
   );
@@ -249,6 +371,16 @@ const styles = StyleSheet.create({
   },
   langLabel: {
     fontSize: TYPE.body,
+  },
+  textSizeTabs: {
+    marginBottom: SPACING.sm,
+  },
+  bannerGap: {
+    paddingTop: SPACING.xs + 2,
+  },
+  backupActions: {
+    gap: SPACING.xs + 3,
+    paddingVertical: SPACING.sm,
   },
   aboutText: {
     fontSize: TYPE.body - 1,

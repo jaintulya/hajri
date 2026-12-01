@@ -3,6 +3,7 @@ import { Alert, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../api/client';
+import { calculateEarnedToDate } from '../local/salary';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTemplate } from '../strings';
 import { formatDateShort, formatPerDayRate, formatRupees } from '../utils/format';
@@ -55,7 +56,7 @@ function buildCalendarWeeks(days) {
 
 export function WorkerDetailScreen({ navigation, route }) {
   const { workerId } = route.params;
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
 
   const [cycleDate, setCycleDate] = useState(null);
   const [cycleData, setCycleData] = useState(null);
@@ -125,6 +126,17 @@ export function WorkerDetailScreen({ navigation, route }) {
     return (cycleData.days || []).filter(
       (d) => d.isEmployed && !d.isFuture && !d.status && !d.isWeeklyOff
     );
+  }, [cycleData]);
+
+  const earnedSoFarInfo = useMemo(() => {
+    if (!cycleData) return { daysToDate: 0, paidDaysToDate: 0, earnedToDate: 0 };
+    return calculateEarnedToDate({
+      worker: cycleData.worker,
+      cycleStart: cycleData.cycle.cycleStart,
+      cycleEnd: cycleData.cycle.cycleEnd,
+      attendance: cycleData.days,
+      today: cycleData.today,
+    });
   }, [cycleData]);
 
   async function handleSaveDayStatus(date, status) {
@@ -477,8 +489,10 @@ export function WorkerDetailScreen({ navigation, route }) {
             size={48}
           />
           <View style={styles.profileText}>
-            <Text style={[styles.workerName, { fontFamily: fonts.bold }]}>{worker.name}</Text>
-            <Text style={[styles.workerRole, { fontFamily: fonts.regular }]}>
+            <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: Math.max(22, type.title + 3) }]}>
+              {worker.name}
+            </Text>
+            <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.label }]}>
               {worker.role} • {worker.category === 'house' ? t.common.house : t.common.business}
             </Text>
           </View>
@@ -486,6 +500,7 @@ export function WorkerDetailScreen({ navigation, route }) {
             onPress={() => navigation.navigate('WorkerForm', { worker })}
             accessibilityRole="button"
             accessibilityLabel={t.common.edit}
+            hitSlop={6}
             style={({ pressed }) => [styles.editCircle, { opacity: pressed ? 0.7 : 1 }]}
           >
             <MaterialIcons name="edit" size={20} color={COLORS.primary} />
@@ -497,7 +512,7 @@ export function WorkerDetailScreen({ navigation, route }) {
             {worker.weeklyOff !== null && worker.weeklyOff !== undefined ? (
               <View style={styles.metaPill}>
                 <MaterialIcons name="weekend" size={14} color={COLORS.secondaryInk} />
-                <Text style={[styles.metaPillText, { fontFamily: fonts.semiBold }]}>
+                <Text style={[styles.metaPillText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                   {formatTemplate(t.workers.weeklyOffValue, {
                     day: t.daysFull[worker.weeklyOff],
                   })}
@@ -507,7 +522,7 @@ export function WorkerDetailScreen({ navigation, route }) {
 
             {worker.leftDate ? (
               <View style={[styles.metaPill, { backgroundColor: COLORS.absentTint }]}>
-                <Text style={[styles.metaPillText, { color: COLORS.absent, fontFamily: fonts.bold }]}>
+                <Text style={[styles.metaPillText, { color: COLORS.absent, fontFamily: fonts.bold, fontSize: type.caption }]}>
                   {formatTemplate(t.workers.leftOn, {
                     date: formatDateShort(worker.leftDate, { includeYear: true, language }),
                   })}
@@ -519,26 +534,28 @@ export function WorkerDetailScreen({ navigation, route }) {
               <>
                 <Pressable
                   onPress={handleCallWorker}
+                  hitSlop={4}
                   style={({ pressed }) => [
                     styles.contactPill,
                     { backgroundColor: COLORS.primaryTint, opacity: pressed ? 0.75 : 1 },
                   ]}
                 >
                   <MaterialIcons name="call" size={15} color={COLORS.primary} />
-                  <Text style={[styles.contactPillText, { color: COLORS.primary, fontFamily: fonts.bold }]}>
+                  <Text style={[styles.contactPillText, { color: COLORS.primary, fontFamily: fonts.bold, fontSize: type.caption }]}>
                     {t.workerDetail.callWorker}
                   </Text>
                 </Pressable>
 
                 <Pressable
                   onPress={handleWhatsAppSlip}
+                  hitSlop={4}
                   style={({ pressed }) => [
                     styles.contactPill,
                     { backgroundColor: COLORS.presentTint, opacity: pressed ? 0.75 : 1 },
                   ]}
                 >
                   <MaterialIcons name="chat" size={15} color={COLORS.whatsapp} />
-                  <Text style={[styles.contactPillText, { color: COLORS.whatsapp, fontFamily: fonts.bold }]}>
+                  <Text style={[styles.contactPillText, { color: COLORS.whatsapp, fontFamily: fonts.bold, fontSize: type.caption }]}>
                     {t.workerDetail.whatsappWorker}
                   </Text>
                 </Pressable>
@@ -571,11 +588,11 @@ export function WorkerDetailScreen({ navigation, route }) {
         </Pressable>
 
         <View style={styles.cycleCenter}>
-          <Text style={[styles.cycleRangeText, { fontFamily: fonts.bold }]}>
+          <Text style={[styles.cycleRangeText, { fontFamily: fonts.bold, fontSize: type.body }]}>
             {cycleRangeText}
           </Text>
           <View style={[styles.cycleStatusPill, { backgroundColor: cycleStatusBg }]}>
-            <Text style={[styles.cycleBadgeText, TABULAR_NUMS, { color: cycleStatusColor, fontFamily: fonts.bold }]}>
+            <Text style={[styles.cycleBadgeText, TABULAR_NUMS, { color: cycleStatusColor, fontFamily: fonts.bold, fontSize: type.caption }]}>
               {cycleStatusText} • {formatTemplate(t.workerDetail.cycleDaysCount, { days: summary.cycleDays })}
             </Text>
           </View>
@@ -599,34 +616,56 @@ export function WorkerDetailScreen({ navigation, route }) {
       {/* Financial Ledger Hero Card */}
       <View style={[styles.sectionBox, SHADOW.card]}>
         <View style={styles.heroHeaderRow}>
-          <Text style={[styles.heroLabel, { fontFamily: fonts.bold }]}>{heroLabel}</Text>
+          <Text style={[styles.heroLabel, { fontFamily: fonts.bold, fontSize: type.caption }]}>
+            {heroLabel}
+          </Text>
           <Pressable
             onPress={handleShareSlip}
             accessibilityRole="button"
+            hitSlop={4}
             style={({ pressed }) => [styles.slipPillBtn, { opacity: pressed ? 0.75 : 1 }]}
           >
             <MaterialIcons name="share" size={16} color={COLORS.primary} />
-            <Text style={[styles.slipPillText, { fontFamily: fonts.bold }]}>
+            <Text style={[styles.slipPillText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
               {t.workerDetail.slipBtn}
             </Text>
           </Pressable>
         </View>
 
-        <Text style={[styles.heroMoney, TABULAR_NUMS, { color: heroColor, fontFamily: fonts.bold }]}>
+        <Text style={[styles.heroMoney, TABULAR_NUMS, { color: heroColor, fontFamily: fonts.bold, fontSize: Math.max(34, type.money + 2) }]}>
           {formatRupees(heroAmount)}
         </Text>
 
         {isPaid && settlement ? (
-          <Text style={[styles.heroNote, { fontFamily: fonts.medium }]}>
+          <Text style={[styles.heroNote, { fontFamily: fonts.medium, fontSize: type.caption + 1 }]}>
             {formatTemplate(t.workerDetail.paidOnMethod, {
               date: formatDateShort(settlement.paidOn, { includeYear: true, language }),
               method: t.paymentMethods[settlement.method] || settlement.method,
             })}
           </Text>
         ) : !isPaid && summary.isCycleRunning ? (
-          <Text style={[styles.heroNote, { fontFamily: fonts.regular }]}>
-            {t.workerDetail.runningNote}
-          </Text>
+          <View>
+            <Text style={[styles.heroNote, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+              {t.workerDetail.runningNote}
+            </Text>
+            {earnedSoFarInfo.daysToDate > 0 ? (
+              <View style={styles.earnedSoFarPill}>
+                <MaterialIcons name="today" size={15} color={COLORS.primary} />
+                <Text
+                  style={[
+                    styles.earnedSoFarText,
+                    TABULAR_NUMS,
+                    { fontFamily: fonts.bold, fontSize: type.caption + 1 },
+                  ]}
+                >
+                  {formatTemplate(t.workerDetail.earnedSoFar, {
+                    days: earnedSoFarInfo.daysToDate,
+                    amount: formatRupees(earnedSoFarInfo.earnedToDate),
+                  })}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         ) : null}
 
         {summary.carryForwardAmount > 0 ? (
@@ -660,7 +699,7 @@ export function WorkerDetailScreen({ navigation, route }) {
               ]}
             >
               <MaterialIcons name="remove-circle-outline" size={18} color={COLORS.absent} />
-              <Text style={[styles.quickMoneyText, { color: COLORS.absent, fontFamily: fonts.bold }]}>
+              <Text style={[styles.quickMoneyText, { color: COLORS.absent, fontFamily: fonts.bold, fontSize: type.label }]}>
                 {t.workerDetail.addAdvance}
               </Text>
             </Pressable>
@@ -677,7 +716,7 @@ export function WorkerDetailScreen({ navigation, route }) {
               ]}
             >
               <MaterialIcons name="add-circle-outline" size={18} color={COLORS.present} />
-              <Text style={[styles.quickMoneyText, { color: COLORS.present, fontFamily: fonts.bold }]}>
+              <Text style={[styles.quickMoneyText, { color: COLORS.present, fontFamily: fonts.bold, fontSize: type.label }]}>
                 {t.workerDetail.addExtra}
               </Text>
             </Pressable>
@@ -685,27 +724,27 @@ export function WorkerDetailScreen({ navigation, route }) {
         ) : null}
 
         {/* Ledger Breakdown */}
-        <Text style={[styles.workingHeading, { fontFamily: fonts.bold }]}>
+        <Text style={[styles.workingHeading, { fontFamily: fonts.bold, fontSize: type.title }]}>
           {t.workerDetail.workingHeading}
         </Text>
 
         <View style={styles.workingRow}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {formatTemplate(t.workerDetail.fullSalary, { days: summary.cycleDays })}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
             {formatRupees(summary.monthlySalary)}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {formatTemplate(t.workerDetail.perDayRateRow, {
               salary: formatRupees(summary.monthlySalary),
               days: summary.cycleDays,
             })}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
             {formatTemplate(t.workerDetail.perDayRateVal, {
               rate: formatPerDayRate(summary.monthlySalary, summary.cycleDays),
             })}
@@ -713,10 +752,10 @@ export function WorkerDetailScreen({ navigation, route }) {
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {t.workerDetail.workedDaysRow}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
             {formatTemplate(t.workerDetail.workedDaysVal, {
               employed: summary.employedDays,
               total: summary.cycleDays,
@@ -726,68 +765,68 @@ export function WorkerDetailScreen({ navigation, route }) {
 
         {summary.notEmployedDays > 0 ? (
           <View style={[styles.workingRow, styles.rowBorder]}>
-            <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+            <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
               {t.workerDetail.daysNotEmployed}
             </Text>
-            <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
               {formatTemplate(t.workerDetail.daysUnit, { count: summary.notEmployedDays })}
             </Text>
           </View>
         ) : null}
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {t.workerDetail.absentDays}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
             {formatTemplate(t.workerDetail.daysUnit, { count: summary.absentCount })}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {t.workerDetail.halfDays}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
             {formatTemplate(t.workerDetail.daysUnit, { count: summary.halfCount })}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.medium }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.medium, fontSize: type.body - 1 }]}>
             {formatTemplate(t.workerDetail.earnedPay, {
               paid: summary.paidDays,
               total: summary.cycleDays,
             })}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.bold }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.body - 1 }]}>
             {formatRupees(summary.earnedSalary)}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {t.workerDetail.advanceRow}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.absent, fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
             -{formatRupees(summary.advancesTotal)}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.rowBorder]}>
-          <Text style={[styles.workKey, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.workKey, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {t.workerDetail.extraRow}
           </Text>
-          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.semiBold }]}>
+          <Text style={[styles.workVal, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.semiBold, fontSize: type.body - 1 }]}>
             +{formatRupees(summary.extrasTotal)}
           </Text>
         </View>
 
         <View style={[styles.workingRow, styles.totalRowBorder]}>
-          <Text style={[styles.totalKey, { fontFamily: fonts.bold }]}>
+          <Text style={[styles.totalKey, { fontFamily: fonts.bold, fontSize: type.body + 1 }]}>
             {summary.workerOwes > 0 ? t.workerDetail.workerOwes : heroLabel}
           </Text>
-          <Text style={[styles.totalVal, TABULAR_NUMS, { color: heroColor, fontFamily: fonts.bold }]}>
+          <Text style={[styles.totalVal, TABULAR_NUMS, { color: heroColor, fontFamily: fonts.bold, fontSize: type.title }]}>
             {formatRupees(heroAmount)}
           </Text>
         </View>
@@ -816,7 +855,7 @@ export function WorkerDetailScreen({ navigation, route }) {
             ) : null}
 
             {!canMarkPaid && markPaidBlockedReason ? (
-              <Text style={[styles.blockedHint, { fontFamily: fonts.regular }]}>
+              <Text style={[styles.blockedHint, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
                 {markPaidBlockedReason}
               </Text>
             ) : null}
@@ -826,10 +865,10 @@ export function WorkerDetailScreen({ navigation, route }) {
 
       {/* Month Register Calendar */}
       <View style={[styles.sectionBox, SHADOW.card]}>
-        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold }]}>
+        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
           {t.workerDetail.calendarHeading}
         </Text>
-        <Text style={[styles.sectionHint, { fontFamily: fonts.regular }]}>
+        <Text style={[styles.sectionHint, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
           {isPaid ? t.workerDetail.calendarPaidLocked : t.workerDetail.calendarTapHint}
         </Text>
 
@@ -844,7 +883,7 @@ export function WorkerDetailScreen({ navigation, route }) {
             ]}
           >
             <MaterialIcons name="done-all" size={17} color={COLORS.present} />
-            <Text style={[styles.fillPresentText, { fontFamily: fonts.bold }]}>
+            <Text style={[styles.fillPresentText, { fontFamily: fonts.bold, fontSize: type.label }]}>
               {formatTemplate(t.workerDetail.markRestPresent, {
                 count: unmarkedFillTargets.length,
               })}
@@ -855,7 +894,7 @@ export function WorkerDetailScreen({ navigation, route }) {
         <View style={styles.weekHeaderRow}>
           {t.daysShort.map((d) => (
             <View key={d} style={styles.weekHeaderCell}>
-              <Text style={[styles.weekHeaderText, { fontFamily: fonts.bold }]}>
+              <Text style={[styles.weekHeaderText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
                 {d}
               </Text>
             </View>
@@ -914,7 +953,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.72}
-                    style={[styles.dayDateText, TABULAR_NUMS, { fontFamily: fonts.medium }]}
+                    style={[styles.dayDateText, TABULAR_NUMS, { fontFamily: fonts.medium, fontSize: type.caption }]}
                   >
                     {dateLabel}
                   </Text>
@@ -924,6 +963,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                       {
                         color: statusColor,
                         fontFamily: day.status ? fonts.bold : fonts.regular,
+                        fontSize: type.body,
                       },
                     ]}
                   >
@@ -946,25 +986,25 @@ export function WorkerDetailScreen({ navigation, route }) {
           ].map((item) => (
             <View key={item.key} style={styles.legendChip}>
               <View style={[styles.legendDot, { backgroundColor: item.color }]} />
-              <Text style={[styles.legendItemText, { fontFamily: fonts.medium }]}>
+              <Text style={[styles.legendItemText, { fontFamily: fonts.medium, fontSize: type.caption }]}>
                 {t.statusStamps[item.key]} {t.statuses[item.key]}
               </Text>
             </View>
           ))}
         </View>
-        <Text style={[styles.legendSubText, { fontFamily: fonts.regular }]}>
+        <Text style={[styles.legendSubText, { fontFamily: fonts.regular, fontSize: type.caption }]}>
           {t.workerDetail.weeklyOffLegend}
         </Text>
       </View>
 
       {/* Entries in this cycle */}
       <View style={[styles.sectionBox, SHADOW.card]}>
-        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold }]}>
+        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
           {t.workerDetail.entriesHeading}
         </Text>
 
         {entries.length === 0 ? (
-          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {t.workerDetail.noEntries}
           </Text>
         ) : (
@@ -983,18 +1023,19 @@ export function WorkerDetailScreen({ navigation, route }) {
                       {
                         color: isAdvance ? COLORS.absent : COLORS.present,
                         fontFamily: fonts.bold,
+                        fontSize: type.body,
                       },
                     ]}
                   >
                     {isAdvance ? t.workerDetail.advanceRow : t.workerDetail.extraRow}:{' '}
                     {formatRupees(entry.amount)}
                   </Text>
-                  <Text style={[styles.entryMeta, { fontFamily: fonts.regular }]}>
+                  <Text style={[styles.entryMeta, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
                     {formatDateShort(entry.date, { includeYear: true, language })}
                     {entry.note ? ` • ${entry.note}` : ''}
                   </Text>
                   {entry.carriedFrom ? (
-                    <Text style={[styles.carriedTag, { fontFamily: fonts.semiBold }]}>
+                    <Text style={[styles.carriedTag, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                       {t.workerDetail.carriedFromBadge}
                     </Text>
                   ) : null}
@@ -1005,9 +1046,11 @@ export function WorkerDetailScreen({ navigation, route }) {
                     onPress={() => confirmDeleteEntry(entry)}
                     disabled={busyAction}
                     accessibilityRole="button"
+                    accessibilityLabel={t.common.delete}
+                    hitSlop={6}
                     style={styles.smallDangerBtn}
                   >
-                    <MaterialIcons name="delete-outline" size={18} color={COLORS.absent} />
+                    <MaterialIcons name="delete-outline" size={20} color={COLORS.absent} />
                   </Pressable>
                 ) : null}
               </View>
@@ -1018,12 +1061,12 @@ export function WorkerDetailScreen({ navigation, route }) {
 
       {/* Past Payments */}
       <View style={[styles.sectionBox, SHADOW.card]}>
-        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold }]}>
+        <Text style={[styles.sectionTitle, { fontFamily: fonts.bold, fontSize: type.title }]}>
           {t.workerDetail.pastPaymentsHeading}
         </Text>
 
         {settlements.length === 0 ? (
-          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular }]}>
+          <Text style={[styles.emptyInlineText, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}>
             {t.workerDetail.noPastPayments}
           </Text>
         ) : (
@@ -1037,10 +1080,10 @@ export function WorkerDetailScreen({ navigation, route }) {
                 style={[styles.settlementRow, idx > 0 && styles.rowBorder]}
               >
                 <View style={styles.settlementMain}>
-                  <Text style={[styles.settlementRange, { fontFamily: fonts.bold }]}>
+                  <Text style={[styles.settlementRange, { fontFamily: fonts.bold, fontSize: type.body }]}>
                     {range}
                   </Text>
-                  <Text style={[styles.settlementAmount, TABULAR_NUMS, { fontFamily: fonts.bold }]}>
+                  <Text style={[styles.settlementAmount, TABULAR_NUMS, { fontFamily: fonts.bold, fontSize: type.body }]}>
                     {formatRupees(item.payable)}
                     {carryAmt > 0
                       ? ` (${formatTemplate(t.workerDetail.carriedShort, { amount: formatRupees(carryAmt) })})`
@@ -1048,7 +1091,7 @@ export function WorkerDetailScreen({ navigation, route }) {
                         ? ` (${t.workerDetail.workerOwes} ${formatRupees(owesAmt)})`
                         : ''}
                   </Text>
-                  <Text style={[styles.settlementMeta, { fontFamily: fonts.regular }]}>
+                  <Text style={[styles.settlementMeta, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
                     {formatTemplate(t.workerDetail.paidOnMethod, {
                       date: formatDateShort(item.paidOn, { includeYear: true, language }),
                       method: t.paymentMethods[item.method] || item.method,
@@ -1059,10 +1102,11 @@ export function WorkerDetailScreen({ navigation, route }) {
                 <View style={styles.settlementActions}>
                   <Pressable
                     onPress={() => setCycleDate(item.cycleStart)}
+                    hitSlop={4}
                     style={styles.smallPrimaryBtn}
                   >
                     <MaterialIcons name="visibility" size={17} color={COLORS.primary} />
-                    <Text style={[styles.smallPrimaryText, { fontFamily: fonts.semiBold }]}>
+                    <Text style={[styles.smallPrimaryText, { fontFamily: fonts.semiBold, fontSize: type.caption + 1 }]}>
                       {t.workerDetail.viewCycle}
                     </Text>
                   </Pressable>
@@ -1071,10 +1115,11 @@ export function WorkerDetailScreen({ navigation, route }) {
                     <Pressable
                       onPress={() => confirmReopenSettlement(item)}
                       disabled={busyAction}
+                      hitSlop={4}
                       style={styles.smallDangerPill}
                     >
                       <MaterialIcons name="lock-open" size={17} color={COLORS.absent} />
-                      <Text style={[styles.smallDangerText, { fontFamily: fonts.semiBold }]}>
+                      <Text style={[styles.smallDangerText, { fontFamily: fonts.semiBold, fontSize: type.caption + 1 }]}>
                         {t.workerDetail.reopen}
                       </Text>
                     </Pressable>
@@ -1180,9 +1225,9 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   editCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: COLORS.rowAlt,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1302,6 +1347,21 @@ const styles = StyleSheet.create({
     fontSize: TYPE.caption + 1,
     color: COLORS.secondaryInk,
     marginTop: 2,
+  },
+  earnedSoFarPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    marginTop: SPACING.xs + 2,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.primaryTint,
+  },
+  earnedSoFarText: {
+    fontSize: TYPE.caption + 1,
+    color: COLORS.primary,
   },
   noteGap: {
     marginTop: SPACING.sm,
@@ -1536,9 +1596,9 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
   },
   smallDangerBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: COLORS.absentTint,
     alignItems: 'center',
     justifyContent: 'center',

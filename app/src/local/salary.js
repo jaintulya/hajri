@@ -120,6 +120,84 @@ export function getOldestUnpaidCycle({
   throw new Error('Exceeded maximum cycle scan limit.');
 }
 
+function buildAttendanceWindowStats(attendance, startDate, endDate) {
+  const attendanceMap = new Map();
+  if (startDate && endDate && startDate <= endDate) {
+    for (const record of attendance) {
+      if (
+        record &&
+        isValidYMD(record.date) &&
+        record.date >= startDate &&
+        record.date <= endDate &&
+        ATTENDANCE_STATUSES.includes(record.status)
+      ) {
+        attendanceMap.set(record.date, record.status);
+      }
+    }
+  }
+
+  let presentCount = 0;
+  let halfCount = 0;
+  let absentCount = 0;
+  let paidLeaveCount = 0;
+  let holidayCount = 0;
+
+  for (const status of attendanceMap.values()) {
+    if (status === 'present') presentCount += 1;
+    else if (status === 'half') halfCount += 1;
+    else if (status === 'absent') absentCount += 1;
+    else if (status === 'paid_leave') paidLeaveCount += 1;
+    else if (status === 'holiday') holidayCount += 1;
+  }
+
+  return {
+    attendanceMap,
+    presentCount,
+    halfCount,
+    absentCount,
+    paidLeaveCount,
+    holidayCount,
+  };
+}
+
+export function calculateEarnedToDate({
+  worker,
+  cycleStart,
+  cycleEnd = null,
+  attendance = [],
+  today = getTodayKolkata(),
+}) {
+  if (!worker || !isValidYMD(worker.startDate)) {
+    return { daysToDate: 0, paidDaysToDate: 0, earnedToDate: 0 };
+  }
+  const cycle = cycleEnd
+    ? {
+        cycleStart,
+        cycleEnd,
+        cycleDays: inclusiveDays(cycleStart, cycleEnd),
+      }
+    : getCycleForDate(cycleStart, worker.cycleStartDay);
+
+  const employed = getEmployedRange({
+    cycleStart: cycle.cycleStart,
+    cycleEnd: cycle.cycleEnd,
+    startDate: worker.startDate,
+    leftDate: worker.leftDate || null,
+  });
+  if (employed.employedDays === 0 || today < employed.employedStart) {
+    return { daysToDate: 0, paidDaysToDate: 0, earnedToDate: 0 };
+  }
+
+  const endSoFar = minDate(employed.employedEnd, today);
+  const daysToDate = inclusiveDays(employed.employedStart, endSoFar);
+  const stats = buildAttendanceWindowStats(attendance, employed.employedStart, endSoFar);
+  const unpaidToDate = stats.absentCount + 0.5 * stats.halfCount;
+  const paidDaysToDate = Math.max(0, daysToDate - unpaidToDate);
+  const earnedToDate = Math.round((worker.monthlySalary * paidDaysToDate) / cycle.cycleDays);
+
+  return { daysToDate, paidDaysToDate, earnedToDate };
+}
+
 export function calculateCycleSalary({
   worker,
   cycleStart,
@@ -160,34 +238,24 @@ export function calculateCycleSalary({
 
   const notEmployedDays = cycle.cycleDays - employed.employedDays;
 
-  const attendanceMap = new Map();
-  if (employed.employedDays > 0) {
-    for (const record of attendance) {
-      if (
-        record &&
-        isValidYMD(record.date) &&
-        record.date >= employed.employedStart &&
-        record.date <= employed.employedEnd &&
-        ATTENDANCE_STATUSES.includes(record.status)
-      ) {
-        attendanceMap.set(record.date, record.status);
-      }
-    }
-  }
-
-  let presentCount = 0;
-  let halfCount = 0;
-  let absentCount = 0;
-  let paidLeaveCount = 0;
-  let holidayCount = 0;
-
-  for (const status of attendanceMap.values()) {
-    if (status === 'present') presentCount += 1;
-    else if (status === 'half') halfCount += 1;
-    else if (status === 'absent') absentCount += 1;
-    else if (status === 'paid_leave') paidLeaveCount += 1;
-    else if (status === 'holiday') holidayCount += 1;
-  }
+  const {
+    attendanceMap,
+    presentCount,
+    halfCount,
+    absentCount,
+    paidLeaveCount,
+    holidayCount,
+  } =
+    employed.employedDays > 0
+      ? buildAttendanceWindowStats(attendance, employed.employedStart, employed.employedEnd)
+      : {
+          attendanceMap: new Map(),
+          presentCount: 0,
+          halfCount: 0,
+          absentCount: 0,
+          paidLeaveCount: 0,
+          holidayCount: 0,
+        };
 
   let weeklyOffDays = 0;
   let unmarkedDays = 0;

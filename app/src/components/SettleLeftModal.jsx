@@ -37,7 +37,7 @@ export function SettleLeftModal({
   onClose,
   onConfirm,
 }) {
-  const { t, fonts, language } = useLanguage();
+  const { t, fonts, language, type } = useLanguage();
 
   const maxAllowedDate = today >= worker.startDate ? today : worker.startDate;
   const [leftDate, setLeftDate] = useState(maxAllowedDate);
@@ -94,7 +94,7 @@ export function SettleLeftModal({
               </View>
             ) : null}
 
-            <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.fieldLabel, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
               {t.settleLeft.lastDayLabel}
             </Text>
             <Pressable
@@ -103,10 +103,10 @@ export function SettleLeftModal({
               style={styles.dateBtn}
             >
               <MaterialIcons name="event" size={20} color={COLORS.primary} />
-              <Text style={[styles.dateBtnText, { fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.dateBtnText, { fontFamily: fonts.semiBold, fontSize: type.body }]}>
                 {formatDateShort(leftDate, { includeYear: true, language })}
               </Text>
-              <Text style={[styles.changeText, { fontFamily: fonts.semiBold }]}>
+              <Text style={[styles.changeText, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
                 {t.workerForm.pickDate}
               </Text>
             </Pressable>
@@ -130,10 +130,10 @@ export function SettleLeftModal({
             {preview ? (
               <View style={styles.summaryCard}>
                 <View style={styles.row}>
-                  <Text style={[styles.key, { fontFamily: fonts.regular }]}>
+                  <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
                     {t.settleLeft.periodLabel}
                   </Text>
-                  <Text style={[styles.val, { fontFamily: fonts.semiBold }]}>
+                  <Text style={[styles.val, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
                     {formatDateShort(preview.employedStart, { language })} {t.common.toWord}{' '}
                     {formatDateShort(preview.employedEnd, { includeYear: true, language })} (
                     {formatTemplate(t.workerDetail.daysUnit, { count: preview.employedDays })})
@@ -141,32 +141,32 @@ export function SettleLeftModal({
                 </View>
 
                 <View style={[styles.row, styles.rowBorder]}>
-                  <Text style={[styles.key, { fontFamily: fonts.regular }]}>
+                  <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
                     {t.settleLeft.rateLabel}
                   </Text>
-                  <Text style={[styles.val, { fontFamily: fonts.semiBold }]}>
+                  <Text style={[styles.val, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
                     {rateText}
                   </Text>
                 </View>
 
                 <View style={[styles.row, styles.rowBorder]}>
-                  <Text style={[styles.key, { fontFamily: fonts.regular }]}>
+                  <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
                     {formatTemplate(t.settleLeft.earnedLabel, {
                       paid: preview.paidDays,
                       total: preview.cycleDays,
                     })}
                   </Text>
-                  <Text style={[styles.val, { fontFamily: fonts.semiBold }]}>
+                  <Text style={[styles.val, { fontFamily: fonts.semiBold, fontSize: type.label }]}>
                     {formatRupees(preview.earnedSalary)}
                   </Text>
                 </View>
 
                 {preview.advancesTotal > 0 ? (
                   <View style={[styles.row, styles.rowBorder]}>
-                    <Text style={[styles.key, { fontFamily: fonts.regular }]}>
+                    <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
                       {t.workerDetail.advanceRow}
                     </Text>
-                    <Text style={[styles.val, { color: COLORS.absent, fontFamily: fonts.semiBold }]}>
+                    <Text style={[styles.val, { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.label }]}>
                       -{formatRupees(preview.advancesTotal)}
                     </Text>
                   </View>
@@ -174,17 +174,17 @@ export function SettleLeftModal({
 
                 {preview.extrasTotal > 0 ? (
                   <View style={[styles.row, styles.rowBorder]}>
-                    <Text style={[styles.key, { fontFamily: fonts.regular }]}>
+                    <Text style={[styles.key, { fontFamily: fonts.regular, fontSize: type.label }]}>
                       {t.workerDetail.extraRow}
                     </Text>
-                    <Text style={[styles.val, { color: COLORS.present, fontFamily: fonts.semiBold }]}>
+                    <Text style={[styles.val, { color: COLORS.present, fontFamily: fonts.semiBold, fontSize: type.label }]}>
                       +{formatRupees(preview.extrasTotal)}
                     </Text>
                   </View>
                 ) : null}
 
                 <View style={[styles.row, styles.totalBorder]}>
-                  <Text style={[styles.totalKey, { fontFamily: fonts.bold }]}>
+                  <Text style={[styles.totalKey, { fontFamily: fonts.bold, fontSize: type.body }]}>
                     {preview.workerOwes > 0
                       ? t.workerDetail.workerOwes
                       : t.settleLeft.finalPayLabel}
@@ -196,6 +196,7 @@ export function SettleLeftModal({
                       {
                         color: preview.workerOwes > 0 ? COLORS.absent : COLORS.present,
                         fontFamily: fonts.bold,
+                        fontSize: type.title,
                       },
                     ]}
                   >

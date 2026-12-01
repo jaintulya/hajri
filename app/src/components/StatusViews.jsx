@@ -6,11 +6,11 @@ import { useLanguage } from '../context/LanguageContext';
 import { PrimaryButton } from './PrimaryButton';
 
 export function LoadingState({ message }) {
-  const { t, fonts } = useLanguage();
+  const { t, fonts, type } = useLanguage();
   return (
     <View style={[styles.box, SHADOW.card]}>
       <ActivityIndicator size="large" color={COLORS.primary} />
-      <Text style={[styles.body, { fontFamily: fonts.regular, marginTop: SPACING.sm }]}>
+      <Text style={[styles.body, { fontFamily: fonts.regular, fontSize: type.body, marginTop: SPACING.sm }]}>
         {message || t.common.loading}
       </Text>
     </View>
@@ -18,14 +18,14 @@ export function LoadingState({ message }) {
 }
 
 export function EmptyState({ icon = 'menu-book', title, body, actionLabel, onAction }) {
-  const { fonts } = useLanguage();
+  const { fonts, type } = useLanguage();
   return (
     <View style={[styles.box, SHADOW.card]}>
       <View style={styles.iconCircle}>
         <MaterialIcons name={icon} size={28} color={COLORS.primary} />
       </View>
-      <Text style={[styles.title, { fontFamily: fonts.bold }]}>{title}</Text>
-      <Text style={[styles.body, { fontFamily: fonts.regular }]}>{body}</Text>
+      <Text style={[styles.title, { fontFamily: fonts.bold, fontSize: type.title }]}>{title}</Text>
+      <Text style={[styles.body, { fontFamily: fonts.regular, fontSize: type.body }]}>{body}</Text>
       {actionLabel && onAction ? (
         <PrimaryButton
           label={actionLabel}
@@ -38,13 +38,13 @@ export function EmptyState({ icon = 'menu-book', title, body, actionLabel, onAct
 }
 
 export function ErrorState({ message, onRetry, secondaryLabel, onSecondary }) {
-  const { t, fonts } = useLanguage();
+  const { t, fonts, type } = useLanguage();
   return (
     <View style={[styles.box, SHADOW.card]}>
       <View style={[styles.iconCircle, { backgroundColor: COLORS.absentTint }]}>
         <MaterialIcons name="error-outline" size={28} color={COLORS.absent} />
       </View>
-      <Text style={[styles.title, { fontFamily: fonts.bold, color: COLORS.absent }]}>
+      <Text style={[styles.title, { fontFamily: fonts.bold, fontSize: type.title, color: COLORS.absent }]}>
         {message || t.common.unexpectedError}
       </Text>
       {onRetry ? (

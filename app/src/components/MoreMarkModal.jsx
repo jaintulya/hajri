@@ -15,7 +15,7 @@ export function MoreMarkModal({
   onOpenDetail,
   onAddMoney,
 }) {
-  const { t, fonts } = useLanguage();
+  const { t, fonts, type } = useLanguage();
 
   if (!worker) return null;
 
@@ -56,6 +56,7 @@ export function MoreMarkModal({
                   {
                     color: isPaidLeave ? COLORS.surface : COLORS.paidLeave,
                     fontFamily: fonts.semiBold,
+                    fontSize: type.body,
                   },
                 ]}
               >
@@ -86,6 +87,7 @@ export function MoreMarkModal({
                   {
                     color: isHoliday ? COLORS.surface : COLORS.holiday,
                     fontFamily: fonts.semiBold,
+                    fontSize: type.body,
                   },
                 ]}
               >
@@ -110,7 +112,7 @@ export function MoreMarkModal({
                 <Text
                   style={[
                     styles.optionText,
-                    { color: COLORS.absent, fontFamily: fonts.semiBold },
+                    { color: COLORS.absent, fontFamily: fonts.semiBold, fontSize: type.body },
                   ]}
                 >
                   {t.statuses.clear}
@@ -132,7 +134,7 @@ export function MoreMarkModal({
                 ]}
               >
                 <MaterialIcons name="currency-rupee" size={20} color={COLORS.half} />
-                <Text style={[styles.optionText, { color: COLORS.ink, fontFamily: fonts.semiBold }]}>
+                <Text style={[styles.optionText, { color: COLORS.ink, fontFamily: fonts.semiBold, fontSize: type.body }]}>
                   {t.today.addMoneyQuick}
                 </Text>
                 <MaterialIcons name="chevron-right" size={20} color={COLORS.mutedInk} />
@@ -149,7 +151,7 @@ export function MoreMarkModal({
                 ]}
               >
                 <MaterialIcons name="menu-book" size={20} color={COLORS.primary} />
-                <Text style={[styles.optionText, { color: COLORS.primary, fontFamily: fonts.semiBold }]}>
+                <Text style={[styles.optionText, { color: COLORS.primary, fontFamily: fonts.semiBold, fontSize: type.body }]}>
                   {t.today.viewRegister}
                 </Text>
                 <MaterialIcons name="chevron-right" size={20} color={COLORS.primary} />

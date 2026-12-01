@@ -18,7 +18,7 @@ export function FormField({
   autoCapitalize = 'none',
   editable = true,
 }) {
-  const { fonts } = useLanguage();
+  const { fonts, type } = useLanguage();
   const [focused, setFocused] = useState(false);
 
   const borderColor = error
@@ -29,7 +29,7 @@ export function FormField({
 
   return (
     <View style={styles.wrapper}>
-      <Text style={[styles.label, { fontFamily: fonts.semiBold }]}>{label}</Text>
+      <Text style={[styles.label, { fontSize: type.label, fontFamily: fonts.semiBold }]}>{label}</Text>
       <View
         style={[
           styles.inputRow,
@@ -43,7 +43,7 @@ export function FormField({
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={COLORS.secondaryInk}
+          placeholderTextColor={COLORS.mutedInk}
           keyboardType={keyboardType}
           maxLength={maxLength}
           secureTextEntry={secureTextEntry}
@@ -54,7 +54,7 @@ export function FormField({
           style={[
             styles.input,
             keyboardType === 'number-pad' && TABULAR_NUMS,
-            { fontFamily: fonts.regular },
+            { fontSize: type.body, fontFamily: fonts.regular },
           ]}
         />
         {rightAction ? (
@@ -70,16 +70,16 @@ export function FormField({
             {rightAction.icon ? (
               <MaterialIcons name={rightAction.icon} size={20} color={COLORS.primary} />
             ) : null}
-            <Text style={[styles.rightActionText, { fontFamily: fonts.semiBold }]}>
+            <Text style={[styles.rightActionText, { fontSize: type.label, fontFamily: fonts.semiBold }]}>
               {rightAction.label}
             </Text>
           </Pressable>
         ) : null}
       </View>
       {error ? (
-        <Text style={[styles.errorText, { fontFamily: fonts.medium }]}>{error}</Text>
+        <Text style={[styles.errorText, { fontSize: type.label, fontFamily: fonts.medium }]}>{error}</Text>
       ) : helperText ? (
-        <Text style={[styles.helperText, { fontFamily: fonts.regular }]}>{helperText}</Text>
+        <Text style={[styles.helperText, { fontSize: type.label, fontFamily: fonts.regular }]}>{helperText}</Text>
       ) : null}
     </View>
   );

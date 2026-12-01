@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS, RADII, SHADOW, SPACING, TOUCH, TYPE } from '../theme';
+import { LANGUAGES as LANG_OPTIONS } from '../strings';
 import { useLanguage } from '../context/LanguageContext';
 
 function extractInitials(name = '') {
@@ -67,7 +68,7 @@ export function AvatarBadge({ name, category = 'house', status = null, size = 42
 }
 
 export function SegmentedTabs({ items, value, onChange, style }) {
-  const { fonts } = useLanguage();
+  const { fonts, type } = useLanguage();
   return (
     <View style={[styles.segmentTrack, style]}>
       {items.map((item) => {
@@ -99,6 +100,7 @@ export function SegmentedTabs({ items, value, onChange, style }) {
               style={[
                 styles.segmentText,
                 {
+                  fontSize: type.label,
                   color: selected ? COLORS.ink : COLORS.secondaryInk,
                   fontFamily: selected ? fonts.bold : fonts.medium,
                 },
@@ -114,17 +116,20 @@ export function SegmentedTabs({ items, value, onChange, style }) {
 }
 
 export function SheetHeader({ title, subtitle = null, onClose }) {
-  const { fonts } = useLanguage();
+  const { fonts, type } = useLanguage();
   return (
     <View style={styles.sheetHeaderWrap}>
       <View style={styles.dragHandle} />
       <View style={styles.sheetHeaderRow}>
         <View style={styles.sheetTitleWrap}>
-          <Text style={[styles.sheetTitle, { fontFamily: fonts.bold }]} numberOfLines={2}>
+          <Text
+            style={[styles.sheetTitle, { fontSize: type.title, fontFamily: fonts.bold }]}
+            numberOfLines={2}
+          >
             {title}
           </Text>
           {subtitle ? (
-            <Text style={[styles.sheetSubtitle, { fontFamily: fonts.regular }]}>
+            <Text style={[styles.sheetSubtitle, { fontSize: type.label, fontFamily: fonts.regular }]}>
               {subtitle}
             </Text>
           ) : null}
@@ -134,6 +139,7 @@ export function SheetHeader({ title, subtitle = null, onClose }) {
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="Close"
+            hitSlop={6}
             style={({ pressed }) => [
               styles.closeCircle,
               { opacity: pressed ? 0.7 : 1 },
@@ -144,6 +150,62 @@ export function SheetHeader({ title, subtitle = null, onClose }) {
         ) : null}
       </View>
     </View>
+  );
+}
+
+export function LanguagePickerModal({ visible, onClose }) {
+  const { language, setLanguage, t, fonts, type } = useLanguage();
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={styles.langSheet} onPress={() => {}}>
+          <SheetHeader title={t.today.chooseLanguageTitle} onClose={onClose} />
+          <View style={styles.langList}>
+            {LANG_OPTIONS.map((item) => {
+              const selected = language === item.code;
+              return (
+                <Pressable
+                  key={item.code}
+                  onPress={() => {
+                    setLanguage(item.code);
+                    onClose();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  style={({ pressed }) => [
+                    styles.langOption,
+                    {
+                      backgroundColor: selected ? COLORS.primary : COLORS.surfaceElevated,
+                      borderColor: selected ? COLORS.primary : COLORS.border,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.langOptionText,
+                      {
+                        fontSize: type.body,
+                        color: selected ? COLORS.surface : COLORS.ink,
+                        fontFamily: selected ? fonts.bold : fonts.semiBold,
+                      },
+                    ]}
+                  >
+                    {item.nativeLabel}
+                  </Text>
+                  <MaterialIcons
+                    name={selected ? 'check-circle' : 'radio-button-unchecked'}
+                    size={20}
+                    color={selected ? COLORS.surface : COLORS.mutedInk}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 }
 
@@ -165,7 +227,7 @@ const styles = StyleSheet.create({
   },
   segmentBtn: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: RADII.sm + 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -210,11 +272,39 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   closeCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: COLORS.rowAlt,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(28, 35, 31, 0.48)',
+    justifyContent: 'flex-end',
+  },
+  langSheet: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: SPACING.md + 4,
+    paddingTop: SPACING.sm + 4,
+    paddingBottom: SPACING.lg,
+  },
+  langList: {
+    gap: SPACING.sm,
+  },
+  langOption: {
+    minHeight: TOUCH.mainButton,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  langOptionText: {
+    fontSize: TYPE.body,
   },
 });

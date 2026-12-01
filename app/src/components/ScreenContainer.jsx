@@ -67,19 +67,40 @@ const styles = StyleSheet.create({
 });
 
 export function InlineBanner({ tone = 'error', message, iconName }) {
-  const { fonts } = useLanguage();
+  const { fonts, type } = useLanguage();
   if (!message) return null;
 
   const isError = tone === 'error';
   const isWarning = tone === 'warning';
-  const bg = isError ? COLORS.absentTint : isWarning ? COLORS.halfTint : COLORS.primaryTint;
-  const fg = isError ? COLORS.absent : isWarning ? COLORS.half : COLORS.primary;
-  const icon = iconName || (isError ? 'error-outline' : isWarning ? 'warning-amber' : 'info-outline');
+  const isSuccess = tone === 'success';
+  const bg = isError
+    ? COLORS.absentTint
+    : isWarning
+      ? COLORS.halfTint
+      : isSuccess
+        ? COLORS.presentTint
+        : COLORS.primaryTint;
+  const fg = isError
+    ? COLORS.absent
+    : isWarning
+      ? COLORS.half
+      : isSuccess
+        ? COLORS.present
+        : COLORS.primary;
+  const icon =
+    iconName ||
+    (isError
+      ? 'error-outline'
+      : isWarning
+        ? 'warning-amber'
+        : isSuccess
+          ? 'check-circle-outline'
+          : 'info-outline');
 
   return (
     <View style={[bannerStyles.box, { backgroundColor: bg, borderColor: fg }]}>
       <MaterialIcons name={icon} size={20} color={fg} />
-      <Text style={[bannerStyles.text, { color: fg, fontFamily: fonts.medium }]}>
+      <Text style={[bannerStyles.text, { color: fg, fontFamily: fonts.medium, fontSize: type.label }]}>
         {message}
       </Text>
     </View>
