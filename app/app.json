@@ -2,6 +2,7 @@
   "expo": {
     "name": "Hajri",
     "slug": "hajri",
+    "scheme": "hajri",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -27,6 +28,7 @@
     },
     "plugins": [
       "expo-font",
+      "expo-secure-store",
       "@react-native-community/datetimepicker"
     ],
     "extra": {
