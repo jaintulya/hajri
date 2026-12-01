@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -11,6 +10,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS, RADII, SPACING, TOUCH, TYPE } from '../theme';
 import { useLanguage } from '../context/LanguageContext';
+import { useConfirm } from '../context/ConfirmContext';
 import { formatTemplate } from '../strings';
 import { formatDateWithDay } from '../utils/format';
 import { PrimaryButton } from './PrimaryButton';
@@ -25,6 +25,7 @@ export function GiveHolidayModal({
   onConfirm,
 }) {
   const { t, fonts, language, type } = useLanguage();
+  const { showConfirm } = useConfirm();
   const eligible = workers.filter((w) => !w.isLocked);
   const [selectedIds, setSelectedIds] = useState([]);
 
@@ -56,13 +57,13 @@ export function GiveHolidayModal({
     ).length;
 
     if (alreadyMarkedCount > 0) {
-      Alert.alert(
-        t.today.alreadyMarkedConfirmTitle,
-        formatTemplate(t.today.alreadyMarkedConfirmBody, {
+      showConfirm({
+        title: t.today.alreadyMarkedConfirmTitle,
+        message: formatTemplate(t.today.alreadyMarkedConfirmBody, {
           count: alreadyMarkedCount,
           date: formatDateWithDay(date, { language }),
         }),
-        [
+        buttons: [
           { text: t.common.cancel, style: 'cancel' },
           {
             text: t.today.keepExisting,
@@ -72,8 +73,8 @@ export function GiveHolidayModal({
             text: t.today.replaceWithHoliday,
             onPress: () => onConfirm(selectedIds, true),
           },
-        ]
-      );
+        ],
+      });
       return;
     }
 
@@ -188,7 +189,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs,
-    minHeight: 40,
+    minHeight: TOUCH.minTarget,
     paddingHorizontal: SPACING.sm + 4,
     borderWidth: 1,
     borderColor: COLORS.border,

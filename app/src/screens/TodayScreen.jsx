@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,7 +8,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -21,12 +19,11 @@ import {
   formatDateWithDay,
   formatRupees,
   getTodayKolkataLocal,
-  pickerDateToYMD,
-  ymdToPickerDate,
 } from '../utils/format';
 import { COLORS, RADII, SHADOW, SPACING, TABULAR_NUMS, TOUCH, TYPE } from '../theme';
 import { InlineBanner } from '../components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '../components/StatusViews';
+import { CrossPlatformDatePicker } from '../components/CrossPlatformDatePicker';
 import { MoreMarkModal } from '../components/MoreMarkModal';
 import { GiveHolidayModal } from '../components/GiveHolidayModal';
 import { AddEntryModal } from '../components/AddEntryModal';
@@ -70,11 +67,13 @@ export function TodayScreen({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [slowRequest, setSlowRequest] = useState(false);
 
   const [filter, setFilter] = useState('all'); // all | house | business
   const [search, setSearch] = useState('');
   const [pendingWorkerIds, setPendingWorkerIds] = useState({});
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [undoSubmitting, setUndoSubmitting] = useState(false);
 
   const [moreWorkerId, setMoreWorkerId] = useState(null);
   const [holidayModalVisible, setHolidayModalVisible] = useState(false);
@@ -123,6 +122,7 @@ export function TodayScreen({ navigation }) {
       try {
         const res = await apiFetch(`/api/today?date=${encodeURIComponent(dateStr)}`, {
           language,
+          onSlowChange: setSlowRequest,
         });
         hasLoadedRef.current = true;
         setWorkers(Array.isArray(res.workers) ? res.workers : []);
@@ -183,7 +183,7 @@ export function TodayScreen({ navigation }) {
   );
 
   async function applyMark(worker, nextStatus) {
-    if (pendingWorkerIds[worker.id] || bulkSubmitting || worker.isLocked) return;
+    if (pendingWorkerIds[worker.id] || bulkSubmitting || undoSubmitting || worker.isLocked) return;
     if (isFuture && (nextStatus === 'present' || nextStatus === 'half' || nextStatus === 'absent')) {
       setActionError(t.today.futureNotice);
       return;
@@ -213,13 +213,14 @@ export function TodayScreen({ navigation }) {
       if (nextStatus === null) {
         await apiFetch(
           `/api/attendance?workerId=${encodeURIComponent(worker.id)}&date=${encodeURIComponent(selectedDate)}`,
-          { method: 'DELETE', language }
+          { method: 'DELETE', language, onSlowChange: setSlowRequest }
         );
       } else {
         await apiFetch('/api/attendance', {
           method: 'PUT',
           language,
           body: { workerId: worker.id, date: selectedDate, status: nextStatus },
+          onSlowChange: setSlowRequest,
         });
       }
     } catch (err) {
@@ -236,7 +237,7 @@ export function TodayScreen({ navigation }) {
   }
 
   async function handleMarkRemainingPresent() {
-    if (bulkSubmitting || isFuture) return;
+    if (bulkSubmitting || undoSubmitting || isFuture) return;
     const eligibleToMark = visibleWorkers.filter(
       (w) => !w.status && !w.isWeeklyOff && !w.isLocked
     );
@@ -258,6 +259,7 @@ export function TodayScreen({ navigation }) {
       const res = await apiFetch('/api/attendance/bulk', {
         method: 'POST',
         language,
+        onSlowChange: setSlowRequest,
         body: {
           date: selectedDate,
           status: 'present',
@@ -286,7 +288,7 @@ export function TodayScreen({ navigation }) {
   }
 
   async function handleApplyHoliday(selectedIds, overwrite) {
-    if (bulkSubmitting || selectedIds.length === 0) return;
+    if (bulkSubmitting || undoSubmitting || selectedIds.length === 0) return;
 
     setActionError('');
     setBulkSubmitting(true);
@@ -304,6 +306,7 @@ export function TodayScreen({ navigation }) {
       const res = await apiFetch('/api/attendance/bulk', {
         method: 'POST',
         language,
+        onSlowChange: setSlowRequest,
         body: {
           date: selectedDate,
           status: 'holiday',
@@ -331,7 +334,7 @@ export function TodayScreen({ navigation }) {
     }
   }
 
-  async function handleSaveQuickMoney({ type, amount, date, note }) {
+  async function handleSaveQuickMoney({ type: entryType, amount, date, note }) {
     if (!moneyWorker || moneySubmitting) return;
     setMoneySubmitting(true);
     setMoneyError('');
@@ -339,11 +342,12 @@ export function TodayScreen({ navigation }) {
       await apiFetch(`/api/workers/${moneyWorker.id}/entries`, {
         method: 'POST',
         language,
-        body: { type, amount, date, note },
+        onSlowChange: setSlowRequest,
+        body: { type: entryType, amount, date, note },
       });
       const targetName = moneyWorker.name;
       const typeLabel =
-        type === 'advance' ? t.workerDetail.advanceRow : t.workerDetail.extraRow;
+        entryType === 'advance' ? t.workerDetail.advanceRow : t.workerDetail.extraRow;
       setMoneyWorker(null);
       showUndo({
         label: `${targetName} • ${typeLabel} ${formatRupees(amount)}`,
@@ -357,8 +361,9 @@ export function TodayScreen({ navigation }) {
   }
 
   async function handleUndo() {
-    if (!undoState || undoState.infoOnly || bulkSubmitting) return;
+    if (!undoState || undoState.infoOnly || bulkSubmitting || undoSubmitting) return;
     const { changes, date } = undoState;
+    setUndoSubmitting(true);
     clearUndo();
     setActionError('');
 
@@ -377,13 +382,14 @@ export function TodayScreen({ navigation }) {
           if (previousStatus === null) {
             return apiFetch(
               `/api/attendance?workerId=${encodeURIComponent(workerId)}&date=${encodeURIComponent(date)}`,
-              { method: 'DELETE', language }
+              { method: 'DELETE', language, onSlowChange: setSlowRequest }
             );
           }
           return apiFetch('/api/attendance', {
             method: 'PUT',
             language,
             body: { workerId, date, status: previousStatus },
+            onSlowChange: setSlowRequest,
           });
         })
       );
@@ -392,14 +398,20 @@ export function TodayScreen({ navigation }) {
         setWorkers(prevSnapshot);
       }
       setActionError(err && err.message ? err.message : t.common.unexpectedError);
+    } finally {
+      setUndoSubmitting(false);
     }
   }
 
-  function renderStatusButton(worker, statusKey, iconName, colorHex, tintHex) {
+  function renderStatusButton(worker, statusKey, iconName, colorHex) {
     const selected = worker.status === statusKey;
     const disabledByFuture = isFuture;
     const disabled =
-      worker.isLocked || disabledByFuture || Boolean(pendingWorkerIds[worker.id]) || bulkSubmitting;
+      worker.isLocked ||
+      disabledByFuture ||
+      Boolean(pendingWorkerIds[worker.id]) ||
+      bulkSubmitting ||
+      undoSubmitting;
 
     return (
       <Pressable
@@ -412,14 +424,9 @@ export function TodayScreen({ navigation }) {
         style={({ pressed }) => [
           styles.statusBtn,
           {
-            backgroundColor: selected ? colorHex : COLORS.surfaceElevated,
-            borderColor: selected
-              ? colorHex
-              : disabled
-                ? COLORS.border
-                : tintHex,
+            backgroundColor: selected ? colorHex : COLORS.surface,
+            borderColor: selected ? colorHex : disabled ? COLORS.border : colorHex,
             opacity: disabled && !selected ? 0.45 : pressed ? 0.85 : 1,
-            transform: [{ scale: pressed && !disabled ? 0.97 : 1 }],
           },
         ]}
       >
@@ -431,15 +438,11 @@ export function TodayScreen({ navigation }) {
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.72}
+          minimumFontScale={0.75}
           style={[
             styles.statusBtnText,
             {
-              color: selected
-                ? COLORS.surface
-                : disabled
-                  ? COLORS.mutedInk
-                  : colorHex,
+              color: selected ? COLORS.surface : disabled ? COLORS.mutedInk : colorHex,
               fontFamily: selected ? fonts.bold : fonts.semiBold,
               fontSize: type.label,
             },
@@ -468,7 +471,7 @@ export function TodayScreen({ navigation }) {
         {/* Top App Title + Language & Quick Add */}
         <View style={styles.topHeader}>
           <View style={styles.brandBlock}>
-            <Text style={[styles.appName, { fontFamily: fonts.bold, fontSize: Math.max(26, type.heading + 2) }]}>
+            <Text style={[styles.appName, { fontFamily: fonts.bold, fontSize: Math.max(24, type.heading) }]}>
               {t.appName}
             </Text>
             <Text style={[styles.appTagline, { fontFamily: fonts.regular, fontSize: type.caption }]}>
@@ -481,10 +484,9 @@ export function TodayScreen({ navigation }) {
               onPress={() => setLangModalVisible(true)}
               accessibilityRole="button"
               accessibilityLabel={t.today.chooseLanguageTitle}
-              hitSlop={4}
               style={({ pressed }) => [styles.langBtn, { opacity: pressed ? 0.78 : 1 }]}
             >
-              <MaterialIcons name="translate" size={16} color={COLORS.primary} />
+              <MaterialIcons name="translate" size={17} color={COLORS.primary} />
               <Text style={[styles.langBtnText, { fontFamily: fonts.bold, fontSize: type.caption }]}>
                 {language === 'hi' ? 'हिं' : language === 'gu' ? 'ગુજ' : 'EN'}
               </Text>
@@ -493,7 +495,6 @@ export function TodayScreen({ navigation }) {
             <Pressable
               onPress={() => navigation.navigate('WorkerForm')}
               accessibilityRole="button"
-              hitSlop={4}
               style={({ pressed }) => [styles.topAddBtn, { opacity: pressed ? 0.8 : 1 }]}
             >
               <MaterialIcons name="person-add" size={18} color={COLORS.primary} />
@@ -504,15 +505,18 @@ export function TodayScreen({ navigation }) {
           </View>
         </View>
 
-        {/* Date Switcher Card */}
-        <View style={[styles.dateHeader, SHADOW.card]}>
+        {/* Date Switcher */}
+        <View style={styles.dateHeader}>
           <Pressable
             onPress={() => changeDate(addDaysYMD(selectedDate, -1))}
             accessibilityRole="button"
             accessibilityLabel={t.common.prev}
             style={({ pressed }) => [styles.arrowBtn, { opacity: pressed ? 0.65 : 1 }]}
           >
-            <MaterialIcons name="chevron-left" size={24} color={COLORS.primary} />
+            <MaterialIcons name="chevron-left" size={20} color={COLORS.primary} />
+            <Text style={[styles.arrowLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+              {t.common.prev}
+            </Text>
           </Pressable>
 
           <Pressable
@@ -521,7 +525,12 @@ export function TodayScreen({ navigation }) {
             style={({ pressed }) => [styles.dateCenter, { opacity: pressed ? 0.75 : 1 }]}
           >
             <MaterialIcons name="calendar-today" size={16} color={COLORS.primary} />
-            <Text style={[styles.dateMain, { fontFamily: fonts.bold, fontSize: type.body + 1 }]}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={[styles.dateMain, { fontFamily: fonts.bold, fontSize: type.body }]}
+            >
               {formatDateWithDay(selectedDate, { language })}
             </Text>
           </Pressable>
@@ -532,7 +541,10 @@ export function TodayScreen({ navigation }) {
             accessibilityLabel={t.common.next}
             style={({ pressed }) => [styles.arrowBtn, { opacity: pressed ? 0.65 : 1 }]}
           >
-            <MaterialIcons name="chevron-right" size={24} color={COLORS.primary} />
+            <Text style={[styles.arrowLabel, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+              {t.common.next}
+            </Text>
+            <MaterialIcons name="chevron-right" size={20} color={COLORS.primary} />
           </Pressable>
         </View>
 
@@ -541,33 +553,26 @@ export function TodayScreen({ navigation }) {
             onPress={() => changeDate(serverToday)}
             style={({ pressed }) => [styles.jumpTodayBtn, { opacity: pressed ? 0.75 : 1 }]}
           >
-            <MaterialIcons name="today" size={16} color={COLORS.primary} />
+            <MaterialIcons name="today" size={17} color={COLORS.primary} />
             <Text style={[styles.jumpTodayText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
               {t.today.jumpToToday}
             </Text>
           </Pressable>
         ) : null}
 
-        {showDatePicker ? (
-          <DateTimePicker
-            value={ymdToPickerDate(selectedDate)}
-            mode="date"
-            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-            onChange={(event, pickedDate) => {
-              setShowDatePicker(false);
-              if (event.type === 'set' && pickedDate) {
-                changeDate(pickerDateToYMD(pickedDate));
-              }
-            }}
-          />
-        ) : null}
+        <CrossPlatformDatePicker
+          visible={showDatePicker}
+          valueYMD={selectedDate}
+          onClose={() => setShowDatePicker(false)}
+          onSelectYMD={(pickedYmd) => changeDate(pickedYmd)}
+        />
 
-        {/* Progress & Counts Strip */}
+        {/* Counts Strip */}
         {workers.length > 0 ? (
           <View style={styles.countsWrap}>
             <View style={styles.countChipsRow}>
               <View style={[styles.countChip, { backgroundColor: COLORS.presentTint }]}>
-                <View style={[styles.dot, { backgroundColor: COLORS.present }]} />
+                <MaterialIcons name="check-circle" size={15} color={COLORS.present} />
                 <Text style={[styles.countChipText, TABULAR_NUMS, { color: COLORS.present, fontFamily: fonts.bold, fontSize: type.caption }]}>
                   {formatTemplate(t.today.markedChip, { count: counts.marked })}
                 </Text>
@@ -581,11 +586,10 @@ export function TodayScreen({ navigation }) {
                   },
                 ]}
               >
-                <View
-                  style={[
-                    styles.dot,
-                    { backgroundColor: counts.pending > 0 ? COLORS.half : COLORS.mutedInk },
-                  ]}
+                <MaterialIcons
+                  name="schedule"
+                  size={15}
+                  color={counts.pending > 0 ? COLORS.half : COLORS.secondaryInk}
                 />
                 <Text
                   style={[
@@ -604,6 +608,7 @@ export function TodayScreen({ navigation }) {
 
               {counts.weeklyOffUnmarked > 0 ? (
                 <View style={[styles.countChip, { backgroundColor: COLORS.rowAlt }]}>
+                  <MaterialIcons name="weekend" size={15} color={COLORS.secondaryInk} />
                   <Text style={[styles.countChipText, TABULAR_NUMS, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                     {formatTemplate(t.today.weeklyOffChip, { count: counts.weeklyOffUnmarked })}
                   </Text>
@@ -624,7 +629,7 @@ export function TodayScreen({ navigation }) {
           </View>
         ) : null}
 
-        {/* Category Segmented Tabs */}
+        {/* Category Filter Tabs */}
         <SegmentedTabs
           value={filter}
           onChange={setFilter}
@@ -638,19 +643,33 @@ export function TodayScreen({ navigation }) {
 
         {workers.length >= 6 ? (
           <View style={styles.searchPill}>
-            <MaterialIcons name="search" size={19} color={COLORS.mutedInk} />
+            <MaterialIcons name="search" size={20} color={COLORS.secondaryInk} />
             <TextInput
               value={search}
               onChangeText={setSearch}
               placeholder={t.today.searchPlaceholder}
               placeholderTextColor={COLORS.mutedInk}
-              style={[styles.searchInput, { fontFamily: fonts.regular, fontSize: type.body - 1 }]}
+              style={[styles.searchInput, { fontFamily: fonts.regular, fontSize: type.body }]}
             />
             {search.length > 0 ? (
-              <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                <MaterialIcons name="close" size={18} color={COLORS.secondaryInk} />
+              <Pressable
+                onPress={() => setSearch('')}
+                accessibilityRole="button"
+                accessibilityLabel={t.common.clear}
+                style={styles.clearBtn}
+              >
+                <MaterialIcons name="close" size={17} color={COLORS.primary} />
+                <Text style={[styles.clearBtnText, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
+                  {t.common.clear}
+                </Text>
               </Pressable>
             ) : null}
+          </View>
+        ) : null}
+
+        {slowRequest && !loading ? (
+          <View style={styles.bannerGap}>
+            <InlineBanner tone="info" message={t.common.connectingSlow} iconName="schedule" />
           </View>
         ) : null}
 
@@ -677,7 +696,7 @@ export function TodayScreen({ navigation }) {
                 styles.bulkBtn,
                 {
                   backgroundColor: COLORS.presentTint,
-                  borderColor: '#B8DEC6',
+                  borderColor: COLORS.present,
                   opacity:
                     bulkSubmitting || isFuture || counts.pending === 0
                       ? 0.45
@@ -701,7 +720,7 @@ export function TodayScreen({ navigation }) {
                 styles.bulkBtn,
                 {
                   backgroundColor: COLORS.surface,
-                  borderColor: COLORS.border,
+                  borderColor: COLORS.borderStrong,
                   opacity:
                     bulkSubmitting || visibleWorkers.every((w) => w.isLocked)
                       ? 0.45
@@ -719,9 +738,9 @@ export function TodayScreen({ navigation }) {
           </View>
         ) : null}
 
-        {/* Worker Cards */}
+        {/* Worker Register Rows */}
         {loading ? (
-          <LoadingState />
+          <LoadingState slow={slowRequest} />
         ) : loadError ? (
           <ErrorState message={loadError} onRetry={() => fetchDay(selectedDate)} />
         ) : workers.length === 0 ? (
@@ -744,8 +763,8 @@ export function TodayScreen({ navigation }) {
             }}
           />
         ) : (
-          <View style={styles.cardList}>
-            {visibleWorkers.map((worker) => {
+          <View style={styles.registerBox}>
+            {visibleWorkers.map((worker, index) => {
               const isOtherStatus =
                 worker.status === 'paid_leave' || worker.status === 'holiday';
               const isPendingUnmarked =
@@ -756,9 +775,9 @@ export function TodayScreen({ navigation }) {
                 <View
                   key={worker.id}
                   style={[
-                    styles.workerCard,
-                    SHADOW.card,
-                    worker.isWeeklyOff && !worker.status && styles.weeklyOffCard,
+                    styles.workerRow,
+                    index > 0 && styles.workerRowDivider,
+                    worker.isWeeklyOff && !worker.status && styles.weeklyOffRow,
                   ]}
                 >
                   <View style={[styles.leftStripe, { backgroundColor: accentColor }]} />
@@ -774,18 +793,18 @@ export function TodayScreen({ navigation }) {
                           name={worker.name}
                           category={worker.category}
                           status={worker.status}
-                          size={42}
+                          size={44}
                         />
 
                         <View style={styles.workerTextBlock}>
                           <Text style={[styles.workerName, { fontFamily: fonts.bold, fontSize: type.body + 1 }]}>
                             {worker.name}
                           </Text>
-                          <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption + 1 }]}>
+                          <Text style={[styles.workerRole, { fontFamily: fonts.regular, fontSize: type.caption }]}>
                             {worker.role} •{' '}
                             {worker.category === 'house' ? t.common.house : t.common.business}
                           </Text>
-                          <Text style={[styles.openHint, { fontFamily: fonts.medium, fontSize: type.caption - 1 }]}>
+                          <Text style={[styles.openHint, { fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                             {t.today.openAccountHint}
                           </Text>
 
@@ -793,8 +812,8 @@ export function TodayScreen({ navigation }) {
                             <View style={styles.tagRow}>
                               {isPendingUnmarked ? (
                                 <View style={[styles.tag, { backgroundColor: COLORS.rowAlt }]}>
-                                  <MaterialIcons name="schedule" size={13} color={COLORS.secondaryInk} />
-                                  <Text style={[styles.tagText, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold }]}>
+                                  <MaterialIcons name="schedule" size={14} color={COLORS.secondaryInk} />
+                                  <Text style={[styles.tagText, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                                     {t.today.pendingTag}
                                   </Text>
                                 </View>
@@ -802,8 +821,8 @@ export function TodayScreen({ navigation }) {
 
                               {worker.isWeeklyOff ? (
                                 <View style={[styles.tag, { backgroundColor: COLORS.rowAlt }]}>
-                                  <MaterialIcons name="weekend" size={13} color={COLORS.secondaryInk} />
-                                  <Text style={[styles.tagText, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold }]}>
+                                  <MaterialIcons name="weekend" size={14} color={COLORS.secondaryInk} />
+                                  <Text style={[styles.tagText, { color: COLORS.secondaryInk, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                                     {t.today.weeklyOffTag}
                                   </Text>
                                 </View>
@@ -811,8 +830,8 @@ export function TodayScreen({ navigation }) {
 
                               {worker.isLocked ? (
                                 <View style={[styles.tag, { backgroundColor: COLORS.primaryTint }]}>
-                                  <MaterialIcons name="lock" size={13} color={COLORS.primary} />
-                                  <Text style={[styles.tagText, { color: COLORS.primary, fontFamily: fonts.semiBold }]}>
+                                  <MaterialIcons name="lock" size={14} color={COLORS.primary} />
+                                  <Text style={[styles.tagText, { color: COLORS.primary, fontFamily: fonts.semiBold, fontSize: type.caption }]}>
                                     {t.today.paidLockedTag}
                                   </Text>
                                 </View>
@@ -832,7 +851,7 @@ export function TodayScreen({ navigation }) {
                                 >
                                   <MaterialIcons
                                     name="event-available"
-                                    size={13}
+                                    size={14}
                                     color={
                                       worker.status === 'paid_leave'
                                         ? COLORS.paidLeave
@@ -848,6 +867,7 @@ export function TodayScreen({ navigation }) {
                                             ? COLORS.paidLeave
                                             : COLORS.holiday,
                                         fontFamily: fonts.bold,
+                                        fontSize: type.caption,
                                       },
                                     ]}
                                   >
@@ -865,7 +885,6 @@ export function TodayScreen({ navigation }) {
                         disabled={worker.isLocked || bulkSubmitting}
                         accessibilityRole="button"
                         accessibilityLabel={`${t.today.more} ${worker.name}`}
-                        hitSlop={4}
                         style={({ pressed }) => [
                           styles.moreBtn,
                           { opacity: worker.isLocked ? 0.4 : pressed ? 0.7 : 1 },
@@ -879,9 +898,9 @@ export function TodayScreen({ navigation }) {
                     </View>
 
                     <View style={styles.statusRow}>
-                      {renderStatusButton(worker, 'present', 'check', COLORS.present, '#C0E2CC')}
-                      {renderStatusButton(worker, 'half', 'timelapse', COLORS.half, '#EAD2AE')}
-                      {renderStatusButton(worker, 'absent', 'close', COLORS.absent, '#ECC4C1')}
+                      {renderStatusButton(worker, 'present', 'check', COLORS.present)}
+                      {renderStatusButton(worker, 'half', 'timelapse', COLORS.half)}
+                      {renderStatusButton(worker, 'absent', 'close', COLORS.absent)}
                     </View>
                   </View>
                 </View>
@@ -899,8 +918,9 @@ export function TodayScreen({ navigation }) {
           {!undoState.infoOnly ? (
             <Pressable
               onPress={handleUndo}
+              disabled={undoSubmitting}
               accessibilityRole="button"
-              style={({ pressed }) => [styles.undoBtn, { opacity: pressed ? 0.8 : 1 }]}
+              style={({ pressed }) => [styles.undoBtn, { opacity: undoSubmitting ? 0.5 : pressed ? 0.8 : 1 }]}
             >
               <MaterialIcons name="undo" size={18} color={COLORS.surface} />
               <Text style={[styles.undoBtnText, { fontFamily: fonts.bold, fontSize: type.label }]}>
@@ -981,7 +1001,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: SPACING.md,
-    paddingTop: SPACING.sm + 2,
+    paddingTop: SPACING.sm,
     paddingBottom: SPACING.xl,
   },
   scrollWithUndo: {
@@ -991,33 +1011,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: SPACING.sm + 4,
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm,
   },
   brandBlock: {
     flex: 1,
   },
   appName: {
-    fontSize: 26,
+    fontSize: 24,
     lineHeight: 30,
     color: COLORS.ink,
   },
   appTagline: {
     fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
-    marginTop: 1,
+    marginTop: 2,
   },
   topActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs + 2,
+    gap: SPACING.sm,
   },
   langBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 44,
+    minHeight: TOUCH.minTarget,
     paddingHorizontal: SPACING.sm + 4,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -1030,12 +1051,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 44,
+    minHeight: TOUCH.minTarget,
     paddingHorizontal: SPACING.sm + 6,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.primaryTint,
     borderWidth: 1,
-    borderColor: '#C5D8E6',
+    borderColor: COLORS.primary,
   },
   topAddText: {
     fontSize: TYPE.label,
@@ -1048,15 +1069,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     padding: SPACING.xs,
+    gap: SPACING.xs,
   },
   arrowBtn: {
-    width: TOUCH.minTarget,
-    height: TOUCH.minTarget,
-    borderRadius: RADII.md,
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: RADII.sm,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 2,
+  },
+  arrowLabel: {
+    fontSize: TYPE.caption,
+    color: COLORS.primary,
   },
   dateCenter: {
     flex: 1,
@@ -1064,11 +1092,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.xs + 2,
+    gap: SPACING.xs,
     paddingHorizontal: SPACING.xs,
   },
   dateMain: {
-    fontSize: TYPE.body + 1,
+    fontSize: TYPE.body,
     color: COLORS.ink,
     textAlign: 'center',
   },
@@ -1077,38 +1105,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs,
-    minHeight: 36,
-    paddingHorizontal: SPACING.sm + 6,
-    marginTop: SPACING.xs + 2,
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: SPACING.md,
+    marginTop: SPACING.sm,
     backgroundColor: COLORS.primaryTint,
-    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.md,
   },
   jumpTodayText: {
     fontSize: TYPE.caption,
     color: COLORS.primary,
   },
   countsWrap: {
-    marginTop: SPACING.sm + 4,
-    marginBottom: SPACING.sm + 2,
+    marginTop: SPACING.sm,
+    marginBottom: SPACING.sm,
   },
   countChipsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.xs + 2,
-    marginBottom: SPACING.xs + 2,
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm,
   },
   countChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: SPACING.sm + 2,
-    paddingVertical: 4,
-    borderRadius: RADII.pill,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    paddingVertical: SPACING.xs + 2,
+    borderRadius: RADII.md,
   },
   countChipText: {
     fontSize: TYPE.caption,
@@ -1125,7 +1150,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.present,
   },
   filterTrack: {
-    marginBottom: SPACING.sm + 2,
+    marginBottom: SPACING.sm,
   },
   searchPill: {
     flexDirection: 'row',
@@ -1135,15 +1160,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADII.md,
-    minHeight: 44,
+    minHeight: TOUCH.minTarget,
     paddingHorizontal: SPACING.sm + 4,
-    marginBottom: SPACING.sm + 2,
+    marginBottom: SPACING.sm,
   },
   searchInput: {
     flex: 1,
-    fontSize: TYPE.body - 1,
+    fontSize: TYPE.body,
     color: COLORS.ink,
-    paddingVertical: SPACING.xs + 2,
+    paddingVertical: SPACING.sm,
+  },
+  clearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: SPACING.sm,
+  },
+  clearBtnText: {
+    fontSize: TYPE.caption,
+    color: COLORS.primary,
   },
   bannerGap: {
     marginBottom: SPACING.sm,
@@ -1152,12 +1188,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: SPACING.sm,
-    marginBottom: SPACING.sm + 4,
+    marginBottom: SPACING.sm,
   },
   bulkBtn: {
     flexGrow: 1,
     flexBasis: 145,
-    minHeight: 44,
+    minHeight: TOUCH.minTarget,
     borderRadius: RADII.md,
     borderWidth: 1,
     flexDirection: 'row',
@@ -1165,24 +1201,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingHorizontal: SPACING.sm + 4,
-    paddingVertical: SPACING.xs + 2,
+    paddingVertical: SPACING.xs,
   },
   bulkBtnText: {
     fontSize: TYPE.label,
     textAlign: 'center',
   },
-  cardList: {
-    gap: SPACING.sm + 2,
-  },
-  workerCard: {
-    flexDirection: 'row',
+  registerBox: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     overflow: 'hidden',
   },
-  weeklyOffCard: {
+  workerRow: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surface,
+  },
+  workerRowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  weeklyOffRow: {
     backgroundColor: COLORS.surfaceElevated,
   },
   leftStripe: {
@@ -1190,20 +1230,20 @@ const styles = StyleSheet.create({
   },
   workerCardBody: {
     flex: 1,
-    padding: SPACING.sm + 4,
+    padding: SPACING.md,
   },
   workerHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     gap: SPACING.sm,
-    marginBottom: SPACING.sm + 2,
+    marginBottom: SPACING.sm,
   },
   workerMetaRow: {
     flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm + 2,
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
   },
   workerTextBlock: {
     flex: 1,
@@ -1213,40 +1253,40 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   workerRole: {
-    fontSize: TYPE.caption + 1,
+    fontSize: TYPE.caption,
     color: COLORS.secondaryInk,
-    marginTop: 1,
+    marginTop: 2,
   },
   openHint: {
-    fontSize: 12,
+    fontSize: TYPE.caption,
     color: COLORS.primary,
     marginTop: 2,
   },
   tagRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 5,
-    marginTop: 5,
+    gap: SPACING.xs + 2,
+    marginTop: SPACING.xs + 2,
   },
   tag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    borderRadius: RADII.sm,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 3,
   },
   tagText: {
-    fontSize: 12,
+    fontSize: TYPE.caption,
   },
   moreBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: RADII.pill,
+    minHeight: TOUCH.minTarget,
+    paddingHorizontal: SPACING.sm + 2,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.rowAlt,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -1257,18 +1297,18 @@ const styles = StyleSheet.create({
   },
   statusRow: {
     flexDirection: 'row',
-    gap: SPACING.xs + 3,
+    gap: SPACING.sm,
   },
   statusBtn: {
     flex: 1,
-    minHeight: 48,
+    minHeight: TOUCH.minTarget,
     borderRadius: RADII.md,
-    borderWidth: 1,
+    borderWidth: 1.5,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 6,
+    paddingHorizontal: SPACING.xs + 2,
   },
   statusBtnText: {
     fontSize: TYPE.label,
@@ -1296,7 +1336,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 40,
+    minHeight: TOUCH.minTarget,
     paddingHorizontal: SPACING.sm + 4,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.primary,
